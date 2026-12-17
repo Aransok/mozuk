@@ -1,0 +1,38 @@
+[project]
+name = "mozuk"
+version = "0.1.0a1"
+description = "Offline memory and self-learning layer for Claude Code"
+requires-python = ">=3.11"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = ["zstandard>=0.22", "keyring>=25", "numpy>=1.26", "mcp>=2.3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff==0.17.6"]
+forge = ["scikit-learn>=1.3", "pyflakes>=3.2"]
+bench = ["fastapi>=0.110", "uvicorn>=0.29", "pytest>=8", "playwright>=1.40"]
+
+[project.scripts]
+mozuk = "mozuk.cli:main"
+mozuk-mcp = "mozuk.mcp_server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mozuk"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]  # an imported pytest fixture used as an argument is not a redefinition
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "needs_ollama: talks to a real local Ollama server (skipped in CI)",
+    "needs_gpu: reads a real GPU (skipped in CI)",
+    "needs_network: reaches a host other than this machine (skipped in CI)",
+]

@@ -1,0 +1,5 @@
+{
+  "name": "mozuk",
+  "version": "0.1.0a1",
+  "description": "Offline memory layer for Claude Code: archives every session automatically in the background."
+}

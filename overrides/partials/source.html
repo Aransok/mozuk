@@ -1,0 +1,11 @@
+{#- The theme's repository link without the theme's source component: it calls api.github.com for
+    stars, forks and the latest release. The site makes no request to another host and shows no star count. -#}
+<a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="md-source">
+  <div class="md-source__icon md-icon">
+    {% set icon = config.theme.icon.repo or "fontawesome/brands/git-alt" %}
+    {% include ".icons/" ~ icon ~ ".svg" %}
+  </div>
+  <div class="md-source__repository">
+    {{ config.repo_name }}
+  </div>
+</a>

@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.venv/
+dist/
+.pytest_cache/
+# data never goes in git
+.mozuk/
+*.brain
+site/
+
+# fresh plugin handoff notes (local only)
+.claude/handoff*.md
+
+# failed first smoke attempt (2026-12-04); smoke-2 and smoke-3 are the kept reruns
+eval/results/2026-12-04-smoke.json
+eval/results/2026-12-04-smoke.md
+
+# local eval run logs, never committed or exported
+/evals/

@@ -1,0 +1,23 @@
+# gitleaks must be on PATH (winget install Gitleaks.Gitleaks)
+# `pre-commit install` installs both stages (private repo: tests run here, never on GitHub on push).
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged)
+        entry: gitleaks git --pre-commit --staged --redact --verbose
+        language: system
+        pass_filenames: false
+      - id: private-data
+        name: block personal paths, user name, email, .mozuk data
+        entry: python scripts/check_private.py
+        language: system
+      - id: tests
+        name: ruff and full pytest (fast subset with a warning when RAM is low)
+        entry: python scripts/pre_push.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

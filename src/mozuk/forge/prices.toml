@@ -1,0 +1,53 @@
+# USD per million tokens, API prices.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing (copied 2026-12-04).
+# usd = [input, cache write 5m, cache write 1h, cache read, output]
+# Ids are matched exactly after dropping a [1m] and a date suffix. Anything else is unknown.
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+copied = "2026-12-04"
+
+[[price]]
+ids = ["claude-fable-5-2", "claude-mythos-5-2"]
+usd = [8, 10, 16, 0.20, 40]
+
+[[price]]
+ids = ["claude-fable-5-1", "claude-mythos-5-1"]
+usd = [10, 12.50, 20, 0.25, 50]
+
+[[price]]
+ids = ["claude-fable-5", "claude-mythos-5"]
+usd = [10, 12.50, 20, 1, 50]
+
+[[price]]
+ids = ["claude-opus-5-5"]
+usd = [4, 5, 8, 0.20, 20]
+
+[[price]]
+ids = ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"]
+usd = [5, 6.25, 10, 0.50, 25]
+
+[[price]]
+ids = ["claude-opus-4-1", "claude-opus-4"]
+usd = [15, 18.75, 30, 1.50, 75]
+
+[[price]]
+ids = ["claude-sonnet-5-5"]
+usd = [2, 2.50, 4, 0.10, 10]
+
+[[price]]
+ids = ["claude-sonnet-5"]
+usd = [2, 2.50, 4, 0.20, 10]
+
+[[price]]
+ids = ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4"]
+usd = [3, 3.75, 6, 0.30, 15]
+
+# priced per request: prompt = input + cache read + cache write of that request
+[[price]]
+ids = ["claude-haiku-5-5"]
+usd = [0.10, 0.125, 0.20, 0.01, 0.50]
+long_over = 100000
+long_usd = [0.50, 0.625, 1, 0.05, 2.50]
+
+[[price]]
+ids = ["claude-haiku-4-5"]
+usd = [1, 1.25, 2, 0.10, 5]

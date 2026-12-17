@@ -1,0 +1,13 @@
+Mozuk
+Copyright 2026 Doan Idriz
+
+This product is licensed under the GNU Affero General Public License, version 3 or later (see LICENSE).
+The name and logo are trademarks (see TRADEMARKS.md).
+
+Third-party material:
+
+- The secret patterns in src/mozuk/scrub/rules.toml are adapted from the
+  gitleaks default rules (https://github.com/gitleaks/gitleaks),
+  MIT License, Copyright (c) 2019 Zachary Rice.
+- CODE_OF_CONDUCT.md is the Contributor Covenant, version 2.1
+  (https://www.contributor-covenant.org), CC BY 4.0.

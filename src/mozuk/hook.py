@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import frame, handoff
+from .config import load_config
+
+STALE_SECONDS = 2 * 3600
+
+
+def lock_path(data_dir):
+    return data_dir / "archive" / "archive.lock"
+
+
+def _pid_alive(pid):
+    if os.name == "nt":  # os.kill(pid, 0) would terminate the process on Windows
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if h:
+            ctypes.windll.kernel32.CloseHandle(h)
+        return bool(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def _lock_is_live(lock):
+    try:
+        pid, ts = lock.read_text().split()
+        return time.time() - float(ts) < STALE_SECONDS and _pid_alive(int(pid))
+    except (OSError, ValueError):
+        return False
+
+
+def _take_lock(lock):
+    """Create the lock exclusively; False if a live one exists."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if _lock_is_live(lock):
+                return False
+            lock.unlink(missing_ok=True)
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(f"{os.getpid()} {time.time()}")
+        return True
+    return False
+
+
+def _spawn(data_dir, args=("archive",)):
+    cmd = [sys.executable, "-m", "mozuk", *args]
+    with open(data_dir / "archive" / "hook.log", "ab") as log:
+        kw = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True)
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP  # hidden console: its children never flash a window
+        else:
+            kw["start_new_session"] = True
+        return subprocess.Popen(cmd, **kw)
+
+
+def pending_drafts(data_dir):
+    """[(name, kind, path)] of Forge drafts waiting in <data_dir>/forge/pending/: skill folders, rule-<name>.md
+    rules, vault-<slug>.md code snippets and <name>.md agent definitions."""
+    d = data_dir / "forge" / "pending"
+    if not d.is_dir():
+        return []
+    out = []
+    for p in sorted(d.iterdir()):
+        if p.is_dir():
+            out.append((p.name, "skill", p))
+        elif p.suffix == ".md" and p.stem.startswith("vault-"):
+            out.append((p.stem, "vault", p))
+        elif p.suffix == ".md":
+            rule = p.stem.startswith("rule-")
+            out.append((p.stem[5:] if rule else p.stem, "rule" if rule else "agent", p))
+    return out
+
+
+def pending_notice(data_dir):
+    names = [n for n, _, _ in pending_drafts(data_dir)]
+    if not names:
+        return None
+    shown = ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+    return (f"mozuk: {len(names)} new skill{'s' if len(names) > 1 else ''} ready ({shown}). "
+            'Say "approve forge skills" or "show forge skills".')
+
+
+def session_start():
+    """Print one line when Forge drafts wait and the repo's handoff block, and spawn a detached `mozuk archive`.
+    Always returns 0."""
+    try:
+        cfg = load_config()
+        line = pending_notice(cfg["data_dir"])
+        if line:
+            print(line)
+        if cfg.get("handoff", {}).get("enabled", True):
+            text = handoff.block(cfg, Path.cwd())
+            if text:
+                print(frame.past_data(text))
+    except Exception as e:
+        print(f"mozuk: hook warning: {e}", file=sys.stderr)
+    try:
+        data_dir = load_config()["data_dir"]
+        lock = lock_path(data_dir)
+        if _take_lock(lock):
+            try:
+                # an install that was deferred for low RAM finishes here, in the background, once the memory is free
+                from . import ram
+                pending = (data_dir / "install-import-pending").is_file() and ram.free_ram() >= ram.KEYWORD_FLOOR
+                proc = _spawn(data_dir, ("install", "--import-only") if pending else ("archive",))
+                lock.write_text(f"{proc.pid} {time.time()}")
+            except Exception:
+                lock.unlink(missing_ok=True)
+                raise
+    except Exception as e:
+        print(f"mozuk: hook warning: {e}", file=sys.stderr)
+    return 0

@@ -1,0 +1,33 @@
+name: CLA
+
+# Private repo: manual only. In the public repo the bot comments on pull requests and asks the contributor to sign CLA.md.
+# Signatures are stored as a JSON file on the `cla-signatures` branch (create it once; do not protect it).
+on:
+  workflow_dispatch:
+  # public repo: restore these two triggers
+  # pull_request_target:
+  #   types: [opened, closed, synchronize]
+  # issue_comment:
+  #   types: [created]
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla:
+    name: Contributor License Agreement
+    runs-on: ubuntu-latest
+    steps:
+      - name: CLA check
+        if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') || github.event_name == 'pull_request_target'
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path-to-signatures: signatures/cla.json
+          path-to-document: https://github.com/Aransok/mozuk/blob/main/CLA.md
+          branch: cla-signatures
+          allowlist: Aransok,dependabot[bot]

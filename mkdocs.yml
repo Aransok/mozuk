@@ -1,0 +1,83 @@
+site_name: Mozuk
+site_description: Local, offline memory for Claude Code. Search past sessions, decisions and fixes. Open source, no cloud.
+site_url: https://aransok.github.io/mozuk/
+repo_url: https://github.com/Aransok/mozuk
+repo_name: Aransok/mozuk
+copyright: >-
+  AGPL-3.0-or-later | Alpha 0.1.0a1 |
+  <a href="https://github.com/Aransok/mozuk/issues/new">Report a bug</a>
+
+exclude_docs: |
+  _research/
+  requirements.txt
+
+theme:
+  name: material
+  custom_dir: overrides
+  logo: assets/brand/mozuk-icon-on-dark.svg
+  favicon: assets/brand/favicon.ico
+  font: false # system fonts: the site makes no request to a font service
+  # No media queries: the first entry, dark, is the default; the toggle remembers the choice.
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+  features:
+    - navigation.tabs
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+extra:
+  social:
+    - icon: fontawesome/solid/heart
+      link: https://github.com/sponsors/Aransok
+      name: Sponsor Mozuk on GitHub
+
+extra_css:
+  - assets/site.css
+
+hooks:
+  - overrides/llms_hook.py
+
+plugins:
+  - search # built-in, index served from this site
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - footnotes
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - The story: story.md
+  - Quickstart: quickstart.md
+  - Architecture: architecture.md
+  - Privacy: privacy.md
+  - FAQ: faq.md
+  - Compatibility: compatibility.md
+  - Guides:
+      - Overview: guides/index.md
+      - Claude Code forgets between sessions: guides/claude-code-forgets-between-sessions.md
+      - Claude Code deletes old sessions: guides/claude-code-deletes-old-sessions.md
+      - Search old Claude Code conversations: guides/search-old-claude-code-conversations.md
+      - CLAUDE.md too big: guides/claude-md-too-big.md
+  - Roadmap: roadmap.md
+  - Support: support.md
+  - Release notes: release-0.1.0.md
+  - Changelog: changelog.md

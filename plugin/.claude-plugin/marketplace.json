@@ -1,0 +1,8 @@
+{
+  "name": "mozuk-local",
+  "description": "Mozuk plugin from this checkout",
+  "owner": { "name": "mozuk-lab" },
+  "plugins": [
+    { "name": "mozuk", "source": "./", "description": "Local history search that marks weak matches, session-start handoff" }
+  ]
+}

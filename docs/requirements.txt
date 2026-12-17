@@ -1,0 +1,4 @@
+mkdocs-material==9.8.2
+# Pulled in by mkdocs-material; floors at the first patched versions (certifi emSign roots, idna encode bypass).
+certifi>=2026.10.18
+idna>=3.15

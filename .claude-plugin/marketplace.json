@@ -1,0 +1,8 @@
+{
+  "name": "mozuk",
+  "description": "Mozuk: offline memory for Claude Code",
+  "owner": { "name": "Aransok" },
+  "plugins": [
+    { "name": "mozuk", "source": "./plugin", "description": "Archives every session, live history index, session-start handoff" }
+  ]
+}
