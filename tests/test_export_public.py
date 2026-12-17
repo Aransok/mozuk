@@ -85,3 +85,15 @@ def test_lab_ci_has_the_block_the_export_rewrites_and_runs_macos():
     text = (ex.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert text.count("on:\n  workflow_dispatch:\n") == 1
     assert "macos-latest" in text
+
+
+def test_public_roadmap_is_the_site_page_with_absolute_links(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "ROADMAP.md").write_text("# Internal roadmap\nlab only\n", encoding="utf-8")
+    (tmp_path / "docs" / "roadmap.md").write_text(
+        '---\ndescription: "x"\n---\n# Roadmap\n\nSee [the story](story.md) and [docs](https://x.org/a.md).\n',
+        encoding="utf-8")
+    assert ex.public_roadmap(tmp_path) == []
+    out = (tmp_path / "ROADMAP.md").read_text(encoding="utf-8")
+    assert out == ("# Roadmap\n\nAlso on the docs site: https://aransok.github.io/mozuk/roadmap/\n\n"
+                   "See [the story](https://aransok.github.io/mozuk/story/) and [docs](https://x.org/a.md).\n")

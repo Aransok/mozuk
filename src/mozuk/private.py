@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 
+# account names of CI runners, containers and cloud sessions (HOME=/root, /home/runner ...): words in code, not people
+GENERIC_USERS = {"root", "user", "runner", "ubuntu", "admin", "vscode", "codespace", "node"}
 ALLOWED_EMAIL = re.compile(r"(noreply|no-reply)@|@example\.(com|org)$|@users\.noreply\.github\.com$")
 
 
@@ -12,7 +14,7 @@ def personal_needles():
     home = os.path.expanduser("~")
     user = os.path.basename(home)
     needles = {home, home.replace("\\", "/")}
-    if len(user) >= 4:
+    if len(user) >= 4 and user.lower() not in GENERIC_USERS:  # a CI or cloud account name is a common word, not a person
         needles.add(user)
     try:
         email = subprocess.run(["git", "config", "--global", "user.email"],

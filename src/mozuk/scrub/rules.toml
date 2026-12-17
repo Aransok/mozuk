@@ -81,4 +81,4 @@ regex = '''(?i)(?<![A-Za-z0-9])(?:pass|auth|credentials?)(?:[_.-][A-Za-z0-9]{1,4
 id = "password-words"
 group = 1
 placeholder = '''(?i)^.*(?:your|example|placeholder|changeme|redacted|dummy|sample|xxxx).*$'''
-regex = '''(?:(?i:password|passwd|pwd|secret)|(?<![A-Za-z])(?i:pass))[A-Za-z0-9_.-]{0,60}(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?([a-z]{12,})(?![A-Za-z0-9_(\[-]|\.[A-Za-z_])'''
+regex = '''(?:(?i:password|passwd|pwd|secret)|(?<![A-Za-z])(?i:pass))[A-Za-z0-9_.-]{0,60}+(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?([a-z]{12,})(?![A-Za-z0-9_(\[-]|\.[A-Za-z_])'''

@@ -76,7 +76,7 @@ def test_free_ram_survives_missing_sysconf(monkeypatch):
     def bad(name):
         raise ValueError("unrecognized configuration name")
     monkeypatch.setattr(ram.sys, "platform", "linux")
-    monkeypatch.setattr(ram.os, "sysconf", bad)
+    monkeypatch.setattr(ram.os, "sysconf", bad, raising=False)  # Windows has no os.sysconf
     if ram.os.name != "nt":
         assert ram.free_ram() == ram.UNKNOWN_FREE
 
