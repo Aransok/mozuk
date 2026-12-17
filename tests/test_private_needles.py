@@ -3,11 +3,11 @@ import os
 from mozuk import private
 
 
-def test_generic_account_name_is_not_a_needle_but_its_home_is(monkeypatch):
-    monkeypatch.setattr(os.path, "expanduser", lambda p: "/root")
+def test_user_name_is_a_needle_even_when_generic(monkeypatch):
+    monkeypatch.setattr(os.path, "expanduser", lambda p: "/home/runner")
     monkeypatch.setattr(private.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": ""})())
-    needles = private.personal_needles()
-    assert "root" not in needles and "/root" in needles
+    assert "runner" in private.personal_needles()  # the draft packet must still scrub it
+    assert "runner" in private.GENERIC_USERS  # the export scan skips it
 
 
 def test_a_real_user_name_stays_a_needle(monkeypatch):

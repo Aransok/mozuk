@@ -14,7 +14,7 @@ def personal_needles():
     home = os.path.expanduser("~")
     user = os.path.basename(home)
     needles = {home, home.replace("\\", "/")}
-    if len(user) >= 4 and user.lower() not in GENERIC_USERS:  # a CI or cloud account name is a common word, not a person
+    if len(user) >= 4:
         needles.add(user)
     try:
         email = subprocess.run(["git", "config", "--global", "user.email"],
