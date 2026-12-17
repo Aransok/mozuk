@@ -4,7 +4,8 @@ name: Docs
 # Both jobs are skipped in any other repo, so the private lab repo spends no CI minutes on a tag.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["docs/**", "mkdocs.yml", "overrides/**", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions: {}

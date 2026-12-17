@@ -44,3 +44,47 @@ def test_index_cli_refuses_below_the_keyword_floor_and_runs_between_the_floors(m
     ran.clear()
     monkeypatch.setattr(ram, "free_ram", lambda: 3.7 * GB)  # over it, under the 3.8 GB embedding floor: runs keyword-only
     assert cli.main(["history", "index"]) == 0 and ran == ["index"]
+
+
+VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               10000.
+Pages active:                             50000.
+Pages inactive:                           20000.
+Pages speculative:                         1000.
+Pages purgeable:                            500.
+"""
+
+
+def test_darwin_free_counts_reusable_pages():
+    from mozuk import ram
+    assert ram.darwin_free(lambda: VM_STAT) == (10000 + 20000 + 1000 + 500) * 16384
+
+
+def test_darwin_free_unreadable_never_refuses():
+    from mozuk import ram
+
+    def boom():
+        raise OSError("no vm_stat")
+    assert ram.darwin_free(boom) == ram.UNKNOWN_FREE
+    assert ram.darwin_free(lambda: "garbage") == ram.UNKNOWN_FREE
+    assert ram.refusal("x", "--ignore-ram", free=lambda: ram.UNKNOWN_FREE) is None
+
+
+def test_free_ram_survives_missing_sysconf(monkeypatch):
+    from mozuk import ram
+
+    def bad(name):
+        raise ValueError("unrecognized configuration name")
+    monkeypatch.setattr(ram.sys, "platform", "linux")
+    monkeypatch.setattr(ram.os, "sysconf", bad)
+    if ram.os.name != "nt":
+        assert ram.free_ram() == ram.UNKNOWN_FREE
+
+
+def test_free_ram_uses_vm_stat_on_darwin(monkeypatch):
+    from mozuk import ram
+    if ram.os.name == "nt":
+        return
+    monkeypatch.setattr(ram.sys, "platform", "darwin")
+    monkeypatch.setattr(ram, "_vm_stat", lambda: VM_STAT)
+    assert ram.free_ram() == 31500 * 16384

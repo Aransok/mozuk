@@ -6,6 +6,9 @@ Floors are the measured peak of each job (its Python process plus the Ollama run
 MIN_FREE_BYTES stays for jobs not measured yet (the bench runner)."""
 import ctypes
 import os
+import re
+import subprocess
+import sys
 
 MIN_FREE_BYTES = 3 * 1024 ** 3
 SUITE_FLOOR = int(2.2 * 1024 ** 3)
@@ -24,7 +27,35 @@ def free_ram():
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
             raise ctypes.WinError()
         return s.avail
-    return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    if sys.platform == "darwin":
+        return darwin_free()
+    try:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (ValueError, OSError):
+        return UNKNOWN_FREE
+
+
+UNKNOWN_FREE = float("inf")  # free RAM unreadable: never refuse a job because of a missing reading
+
+
+def darwin_free(run=None):
+    """macOS has no SC_AVPHYS_PAGES. Read vm_stat and count free, inactive, speculative and purgeable pages,
+    the memory macOS hands out without swapping."""
+    try:
+        out = (run or _vm_stat)()
+        size = int(re.search(r"page size of (\d+) bytes", out).group(1))
+        pages = 0
+        for name in ("Pages free", "Pages inactive", "Pages speculative", "Pages purgeable"):
+            m = re.search(rf"^{name}:\s+(\d+)", out, re.M)
+            if m:
+                pages += int(m.group(1))
+        return pages * size if pages else UNKNOWN_FREE
+    except (AttributeError, ValueError, OSError, subprocess.SubprocessError):
+        return UNKNOWN_FREE
+
+
+def _vm_stat():
+    return subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5, check=True).stdout
 
 
 def refusal(what, override_flag, free=None, floor=MIN_FREE_BYTES):
