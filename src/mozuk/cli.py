@@ -4,10 +4,24 @@ import sys
 if sys.argv[1:3] == ["hook", "stop"]:  # the Stop hook must return in well under 200 ms: skip every import below
     from .live import stop
     raise SystemExit(stop())
+if sys.argv[1:3] == ["hook", "error"]:  # F3: same fast path, runs after every failed Bash call
+    from .errfix import hook_main
+    raise SystemExit(hook_main())
+if sys.argv[1:3] == ["hook", "pre-compact"]:  # F7: before a compact, same fast path
+    from .compact import pre_compact
+    raise SystemExit(pre_compact())
+if sys.argv[1:3] == ["hook", "prompt"]:  # F5: runs before every prompt; history_index is imported only for a search
+    import os
+    from .recall import hook_main
+    code = hook_main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)  # a search still running past the deadline is a daemon thread: never wait for it or for teardown
 
 import argparse  # noqa: E402
 import datetime  # noqa: E402
 import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 from mozuk.bench.runner import add_bench_parser, run_from_args
 
@@ -34,7 +48,7 @@ from .forge.parse import parse_with_config
 from .forge.vaultprop import VaultError, run_vault
 from .forge.plugin_usage import plugin_report, report_lines
 from .forge.report import (ReportBlocked, build_report, check_month, previous_month,
-                           push_report, remote_ok, write_report, DEFAULT_LAB_REMOTE)
+                           push_report, remote_ok, write_report)
 from .forge import ruleeffect
 from .forge.router import build_index
 from .forge.score import score_delegations, score_sessions
@@ -44,7 +58,7 @@ from .forge import switches, usage
 from .hook import lock_path, session_start
 from .index_db import open_index
 
-COMMANDS = ["setup", "stats"]
+COMMANDS = ["stats"]
 
 
 def _sessions(data_dir):
@@ -104,9 +118,13 @@ def run_archive(since=None):
         pass  # no key: markers carry 00000000, never a plain hash; doctor says so
     try:
         before = _sessions(data_dir)
-        rep = archive_tree(cfg["projects_root"], data_dir, zstd_level=cfg["zstd_level"],
+        fresh = not before and not (data_dir / "archive" / "scrub-rules.json").exists()
+        rep = archive_tree(cfg["projects_root"], data_dir, cfg=cfg, zstd_level=cfg["zstd_level"],
                            file_filter=_since_filter(since) if since else None)
         new = {s: p for s, p in _sessions(data_dir).items() if s not in before}
+        if fresh:  # a first archive is scrubbed with today's rules throughout
+            from . import rescrub
+            rescrub.stamp(data_dir)
         cwds = {_cwd(cfg["projects_root"] / p / f"{s}.jsonl") for s, p in new.items()}
         snap = snapshot_definitions(data_dir, cfg["claude_home"], sorted(c for c in cwds if c))
         for sid in new:
@@ -346,6 +364,11 @@ def run_approval_cli(cfg, cmd, name=None, reason=()):
             print(f"mozuk forge show: pending={len(rows)}")
             for n, kind, path, errs in rows:
                 print(f"  {n} {kind} problems={errs} {path}")
+        elif cmd in ("approve", "reject") and name and name.startswith("guide-"):  # Forge G: line by line
+            from .forge import guide
+            if cmd == "approve":
+                return guide.approve(cfg, name)
+            return guide.reject(cfg, name, " ".join(reason))
         elif cmd == "approve":
             r = forge_approve.approve(cfg, name)
             print(f"mozuk forge approve: added {r['name']} ({r['kind']}) at {r['dest']} commit={r['commit']}"
@@ -373,14 +396,22 @@ def run_usage(cfg, by="day", since=None):
     return 0
 
 
-def run_report(cfg, month=None, out=None, dry_run=False, push=True):
-    """Write the monthly report (numbers only) and push it to the private lab remote."""
+NO_REMOTE = ("add lab_remote = \"owner/repo\" (and lab_repo = a clone whose origin is that "
+             "repo) to ~/.mozuk/config.toml, then run: mozuk forge report --push")
+
+
+def run_report(cfg, month=None, out=None, dry_run=False, push=False):
+    """Write the monthly report (numbers only). Pushes only with push=True and a configured lab_remote that matches origin."""
+    remote = cfg.get("lab_remote") or ""
+    if push and not out and not remote:
+        print("mozuk forge report: refused: --push needs a git remote you configure: " + NO_REMOTE, file=sys.stderr)
+        return 1
     month = check_month(month) if month else previous_month()
     parse_with_config(cfg)
     score_sessions(cfg["data_dir"])
     score_delegations(cfg["data_dir"])
     usage.extract(cfg["data_dir"], cfg)
-    repo = feedback.lab_repo(cfg)
+    repo = feedback.lab_repo(cfg) if (remote or cfg.get("lab_repo")) else Path(cfg["data_dir"])
     if push and not out and not dry_run:
         pulled = feedback.sync(cfg)
         if pulled:
@@ -396,11 +427,12 @@ def run_report(cfg, month=None, out=None, dry_run=False, push=True):
             path = write_report(out or repo, month, text, why)
             print(f"mozuk forge report: wrote {path.name} ({len(text.splitlines())} lines)")
         if push and not out:
-            remote = cfg.get("lab_remote", DEFAULT_LAB_REMOTE)
             if dry_run:
                 print("mozuk forge report: dry run: remote " + ("ok" if remote_ok(repo, remote) else "WOULD REFUSE"))
             else:
                 print("mozuk forge report: " + push_report(repo, path, month, remote))
+        elif not out and not dry_run:
+            print("mozuk forge report: not pushed. " + ("Pass --push to push to your lab_remote." if remote else "To push: " + NO_REMOTE))
     except ReportBlocked as e:
         print(f"mozuk forge report: refused: {e}", file=sys.stderr)
         return 1
@@ -421,11 +453,49 @@ def main(argv=None):
                      help="with --rescrub: only binary and non-UTF-8 files (session files are not read)")
     arc.add_argument("--since", metavar="YYYY-MM-DD",
                                            help="only source files modified on or after this date")
+    ix = sub.add_parser("import", help="0.3: archive another tool's chat history (opt-in per source); prints counts only")
+    ix.add_argument("source", choices=["chatgpt", "codex", "cursor"])
+    ix.add_argument("paths", nargs="*", help="chatgpt: the export zip(s); codex: a Codex home folder; cursor: a state.vscdb")
     imp = sub.add_parser("import-claude-ai", help="archive a claude.ai data export, scrubbed; prints counts only")
     imp.add_argument("zips", nargs="+", metavar="export.zip")
+    cap = sub.add_parser("capture", help="capture extension: set up the Chrome native messaging host (prints steps only)")
+    cap_sub = cap.add_subparsers(dest="capture_cmd", required=True)
+    cap_sub.add_parser("install", help="write the host manifest under the data folder and print the registry command "
+                       "and Load unpacked steps; never writes the registry").add_argument(
+        "--extension-id", default=None, help="only if Chrome shows another id for the unpacked extension")
+    sub.add_parser("capture-host", help="Chrome native messaging host for the capture extension (Chrome starts it)")
     hook = sub.add_parser("hook")
-    hook.add_argument("event", choices=["session-start", "stop"])
-    sub.add_parser("doctor")
+    hook.add_argument("event", choices=["session-start", "stop", "error", "pre-compact", "prompt"])
+    err = sub.add_parser("errors", help="F3 error -> fix memory").add_subparsers(dest="errors_cmd", required=True)
+    err.add_parser("mine", help="add confirmed fixes from the Claude Code transcripts; prints a count").add_argument(
+        "--root", help="transcripts folder (default ~/.claude/projects)")
+    wr = sub.add_parser("wrapped", help="WRAP ([wrapped] enabled): a shareable card of your month or year; counts only")
+    wr.add_argument("--month", help="YYYY-MM")
+    wr.add_argument("--year", type=int)
+    wr.add_argument("--all", action="store_true", help="every line without asking; project names stay hidden")
+    dm_ = sub.add_parser("decisions-md", help="a project's decisions as DECISIONS.md (print, or --write into the repo)")
+    dm_.add_argument("--project", help="repo folder (default: here)")
+    dm_.add_argument("--write", action="store_true", help="write DECISIONS.md, only over a file Mozuk made")
+    dm_.add_argument("--all", action="store_true", help="also unreviewed high-confidence decisions, marked")
+    wy = sub.add_parser("why", help="why is this file like this: sessions, decisions and commits that name it")
+    wy.add_argument("file")
+    wy.add_argument("--project", help="only sessions of this repo folder")
+    st = sub.add_parser("setup", help="one interactive setup: data folder, cleanupPeriodDays, rules, plugin and MCP, "
+                                      "Ollama, history import, doctor; asks before every change")
+    st.add_argument("--yes", action="store_true", help="answer yes to every question (scripted installs)")
+    st.add_argument("--dry-run", action="store_true", help="show every step and command, change nothing")
+    sub.add_parser("doctor").add_argument(
+        "--fix-cleanup", action="store_true", help="F4: show the diff that raises cleanupPeriodDays and apply it after a yes")
+    dm = sub.add_parser("demo", help="try Mozuk on a bundled synthetic history (never your own data)")
+    dm.add_argument("action", nargs="?", choices=["ask", "handoff", "clean"])
+    dm.add_argument("text", nargs="*")
+    dm.add_argument("--reset", action="store_true", help="rebuild the demo history from scratch")
+    ak = sub.add_parser("ask", help="ASK ([ask] enabled): answer from your history with a local Ollama model, with sources")
+    ak.add_argument("question", nargs="+")
+    ak.add_argument("--json", action="store_true")
+    ak.add_argument("--debug", action="store_true", help="print to stderr why: hits, the not-found rule, the raw reply")
+    from . import assets as _assets
+    _assets.add_parser(sub)
     use = sub.add_parser("usage", help="token usage tables from the archive; EUR is an estimate at API prices")
     use.add_argument("--by", choices=["day", "model", "project", "agent"], default="day")
     use.add_argument("--since", metavar="YYYY-MM-DD", type=lambda s: datetime.date.fromisoformat(s).isoformat())
@@ -449,11 +519,11 @@ def main(argv=None):
     cb.add_argument("mark", nargs="?", choices=("too-high", "right", "too-low"))
     st = forge.add_parser("status", help="skill lifecycle: uses, outcome vs baseline, flags, never-used skills and cost")
     st.add_argument("--json", action="store_true", help="print the same data as JSON")
-    rep = forge.add_parser("report", help="numbers-only monthly report, written to the lab repo and pushed")
+    rep = forge.add_parser("report", help="numbers-only monthly report, written locally; pushed only with --push to a remote you configure")
     rep.add_argument("--month", metavar="YYYY-MM", type=check_month, help="default: the previous month")
     rep.add_argument("--out", metavar="DIR", help="write under DIR instead of the lab repo; never pushes")
     rep.add_argument("--dry-run", action="store_true", help="check the remote and the file, commit and push nothing")
-    rep.add_argument("--no-push", action="store_true")
+    rep.add_argument("--push", action="store_true", help="push to lab_remote (config); refused unless origin matches it")
     forge.add_parser("task", help="print the mozuk-monthly Task Scheduler XML and the command that registers it; "
                                   "registers nothing")
     forge.add_parser("patterns", help="top 15 mined patterns with 3 scrubbed examples each (prints request text)")
@@ -471,6 +541,8 @@ def main(argv=None):
     mk.add_argument("type", choices=TYPES)
     mk.add_argument("--covered-by", metavar="NAME")
     forge.add_parser("show", help="list pending drafts with their paths")
+    forge.add_parser("guide", help="Forge G ([forge] guide): find big moments and draft working guides now; counts only")
+    forge.add_parser("weekly", help="Forge G: archive, parse, score and draft guides (the session-start hook runs it weekly)")
     forge.add_parser("approve", help="copy a pending draft into claude-playbook and commit it").add_argument("name")
     rj = forge.add_parser("reject", help="drop a pending draft and store the reason")
     rj.add_argument("name")
@@ -493,6 +565,7 @@ def main(argv=None):
     hist.add_parser("classify", help="Haiku labels new chat titles; writes the local review CSV; prints counts only")
     hi = hist.add_parser("index", help="embed and index new chunks (bge-m3 through Ollama); counts only")
     hi.add_argument("--ignore-ram", action="store_true", help="embed even below the 3.8 GB free-RAM floor (without it, a low-RAM run indexes by keyword only)")
+    hi.add_argument("--rebuild-vectors", action="store_true", help="drop every stored vector and embed again with the current model (after a model change)")
     hs = hist.add_parser("search", help="hybrid search; prints hit text, local only")
     hs.add_argument("query")
     hs.add_argument("-k", type=int, default=6)
@@ -512,6 +585,9 @@ def main(argv=None):
     hc.add_argument("--limit", type=int, help="teleport at most this many")
     hc.add_argument("--since", help="only commits since this date (git --since)")
     hc.add_argument("--scheduled", action="store_true", help="the weekly job: login check, fetch, archive, one log line")
+    sub.add_parser("report", help="local counts this week vs last week (F3, F2, handoff); no content")
+    sp = sub.add_parser("secrets", help="0.3 secret pointers ([secrets] enabled): review parked secrets; never prints a value")
+    sp.add_argument("secrets_cmd", choices=["review", "list"])
     mm = sub.add_parser("migrate-markers", help="rewrite old plain-hash secret markers with the keyed hash (dry run "
                                                 "unless --apply; a restic snapshot first, never a prune)")
     mm.add_argument("--apply", action="store_true", help="write the changes")
@@ -532,9 +608,33 @@ def main(argv=None):
     qp.add_argument("--tag", nargs=2, metavar=("N", "AUTHOR"), help="set the author of queued question N")
     rr = sub.add_parser("rerank", help="optional reranker").add_subparsers(dest="rerank_cmd", required=True)
     rr.add_parser("start", help="serve bge-reranker-v2-m3 with Ollama's llama-server (CUDA); downloads the model once")
+    msub = sub.add_parser("models", help="the model each step uses (preset and per-step keys from [models]); names only"
+                          ).add_subparsers(dest="models_cmd")
+    adv = msub.add_parser("advise", help="scoreboard task type x model from your sessions, and a suggestion for a task "
+                                         "([models] advisor = suggest); never switches anything")
+    adv.add_argument("--task", help="a task description; only its detected task type is printed")
+    msub.add_parser("backtest", help="gate: share of task types where the advised model was the best later; numbers only")
     for c in COMMANDS:
         sub.add_parser(c)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["capture-host"]:  # Chrome adds its own arguments (origin, --parent-window); none are used
+        from .capture import host
+        return host.main()
     args = p.parse_args(argv)
+    if args.cmd == "capture":
+        from .capture import install
+        return install.run(load_config(), args.extension_id or install.EXTENSION_ID)
+    if args.cmd == "models":
+        cfg = load_config()
+        if getattr(args, "models_cmd", None) in ("advise", "backtest"):
+            from .forge import advisor
+            parse_with_config(cfg)
+            score_sessions(cfg["data_dir"])
+            if args.models_cmd == "advise":
+                return advisor.run_advise(cfg, args.task)
+            return advisor.run_backtest(cfg)
+        from . import models
+        return models.run_cli(cfg)
     if args.cmd == "history":
         from . import history
         cfg = load_config()
@@ -585,6 +685,27 @@ def main(argv=None):
     if args.cmd == "q":
         from . import heldout
         return heldout.run_cli(load_config(), args.question, args.list_, args.check, args.by, args.tag)
+    if args.cmd == "ask":
+        from mozuk import ask
+        return ask.run(load_config(), args.question, as_json=args.json, debug=args.debug)
+    if args.cmd == "assets":
+        from mozuk import assets
+        return assets.cli(load_config(), args)
+    if args.cmd == "wrapped":
+        from mozuk import wrapped
+        return wrapped.run(load_config(), args.month, args.year, take_all=args.all)
+    if args.cmd == "decisions-md":
+        from mozuk import decisions_md
+        return decisions_md.run(load_config(), args.project, args.write, args.all)
+    if args.cmd == "why":
+        from mozuk import why
+        return why.run(load_config(), args.file, args.project)
+    if args.cmd == "report":
+        from mozuk import report
+        return report.run(load_config())
+    if args.cmd == "secrets":
+        from mozuk.secrets import review
+        return review.review(load_config()) if args.secrets_cmd == "review" else review.list_(load_config())
     if args.cmd == "migrate-markers":
         from . import markers
         if args.verify:
@@ -609,12 +730,41 @@ def main(argv=None):
         return run_install_import(args.ignore_ram)
     if args.cmd == "archive":
         return run_rescrub(load_config(), args.apply, args.only_unsafe) if args.rescrub else run_archive(args.since)
+    if args.cmd == "import":
+        from mozuk.importers import base, chatgpt, codex, cursor
+        cfg = load_config()
+        if args.source == "chatgpt":
+            if not args.paths:
+                print("mozuk import chatgpt: give the export zip", file=sys.stderr)
+                return 2
+            collect = chatgpt.collect(args.paths)
+        elif args.source == "codex":
+            collect = codex.collect(args.paths[0] if args.paths else None)
+        else:
+            collect = cursor.collect(args.paths[0] if args.paths else None)
+        return base.run_import(cfg, args.source, collect)
     if args.cmd == "import-claude-ai":
         return run_import(load_config(), args.zips)
     if args.cmd == "usage":
         return run_usage(load_config(), args.by, args.since)
+    if args.cmd == "demo":
+        from .demo import run as run_demo
+        return run_demo(load_config(), args.action, args.text, args.reset)
+    if args.cmd == "setup":
+        from . import setup_cmd
+        return setup_cmd.run(yes=args.yes, dry=args.dry_run)
     if args.cmd == "doctor":
+        if args.fix_cleanup:
+            from .coverage import fix_cleanup
+            return fix_cleanup(load_config())
         return run_doctor(load_config())
+    if args.cmd == "errors":
+        import os
+
+        from .errfix import mine
+        added = mine(load_config()["data_dir"], args.root or os.path.expanduser("~/.claude/projects"))
+        print(f"mozuk errors mine: added={added}")
+        return 0
     if args.cmd == "bench":
         return run_from_args(load_config(), args)
     if args.cmd == "backup":
@@ -623,10 +773,22 @@ def main(argv=None):
         return run_restore(load_config(), args.to)
     if args.cmd == "forge":
         cfg = load_config()
+        if args.forge_cmd in ("guide", "weekly"):
+            from .forge import guide
+            if not guide.config(cfg)["enabled"]:
+                print("Forge G is off: set guide = true under [forge] in the Mozuk config")
+                return 2
+            if args.forge_cmd == "weekly":
+                return guide.weekly(cfg)
+            parse_with_config(cfg)
+            r = guide.draft_all(cfg)
+            print(f"mozuk forge guide: moments={r['moments']} drafts={len(r['drafts'])}"
+                  + "".join(f"\n  {n}" for n in r["drafts"]))
+            return 0
         if args.forge_cmd == "status":
             return run_status(cfg, args.json)
         if args.forge_cmd == "report":
-            return run_report(cfg, args.month, args.out, args.dry_run, not args.no_push)
+            return run_report(cfg, args.month, args.out, args.dry_run, args.push)
         if args.forge_cmd == "task":
             return run_task(cfg)
         if args.forge_cmd == "patterns":
@@ -692,6 +854,9 @@ def main(argv=None):
         if args.event == "stop":
             from .live import stop
             return stop()
+        if args.event == "pre-compact":
+            from .compact import pre_compact
+            return pre_compact()
         return session_start()
     print(f"mozuk {args.cmd}: not implemented yet", file=sys.stderr)
     return 2

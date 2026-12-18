@@ -153,3 +153,17 @@ def test_default_embedder_is_the_t5_choice():
     assert embed.DEFAULT_MODEL == "bge-m3"
     assert embed.get_embedder({}).name == "bge-m3"
     assert (embed.get_embedder({}).doc_prefix, embed.get_embedder({}).query_prefix) == ("", "")
+
+
+def test_search_embedders_reuse_the_digest_indexing_never_does(server, tmp_path):
+    from mozuk.forge import embed
+    embed._DIGESTS.clear()
+    q1 = OllamaEmbedder("m1", server["url"])
+    q1.digest_ttl = embed.DIGEST_TTL
+    assert q1.digest == "sha-a"
+    q2 = OllamaEmbedder("m1", server["url"])
+    q2.digest_ttl = embed.DIGEST_TTL
+    server["digest"] = "sha-b"
+    assert q2.digest == "sha-a"  # a search within the TTL reuses it: no round trip
+    assert OllamaEmbedder("m1", server["url"]).digest == "sha-b"  # indexing (ttl 0) always asks
+    embed._DIGESTS.clear()

@@ -97,8 +97,8 @@ def git(repo, *args):
 
 
 def is_lab(repo, cfg):
-    from mozuk.forge.report import DEFAULT_LAB_REMOTE, remote_ok
-    return (Path(repo) / ".git").exists() and remote_ok(repo, cfg.get("lab_remote", DEFAULT_LAB_REMOTE))
+    from mozuk.forge.report import remote_ok
+    return (Path(repo) / ".git").exists() and remote_ok(repo, cfg.get("lab_remote") or "")
 
 
 def diverged(repo):

@@ -43,6 +43,45 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "mozuk",
+            "tool": "mozuk_recall",
+            "input": {
+              "prompt": "${prompt}",
+              "session_id": "${session_id}"
+            },
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mozuk hook error",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mozuk hook pre-compact",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

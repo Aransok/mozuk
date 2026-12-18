@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "Public priors per task type. Shape of one entry: \"ui\": {\"ranking\": [\"opus\", \"sonnet\"], \"source\": \"<leaderboard name or URL>\", \"date\": \"YYYY-MM\"}. Shipped empty: no entry is added without a real published source, and leaderboard numbers are never copied or invented.",
+  "priors": {}
+}

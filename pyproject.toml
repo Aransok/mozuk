@@ -1,14 +1,21 @@
 [project]
 name = "mozuk"
-version = "0.1.0a2"
-description = "Offline memory and self-learning layer for Claude Code"
+version = "0.1.0a3"
+description = "Claude Code memory: local, offline search of your past sessions, decisions and fixes, as an MCP server. Open source."
+keywords = ["claude-code", "memory", "mcp", "mcp-server", "local-first", "offline", "sqlite", "ollama", "llm", "ai-memory"]
 requires-python = ">=3.11"
+readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 dependencies = ["zstandard>=0.22", "keyring>=25", "numpy>=1.26", "mcp>=2.3"]
 
+[project.urls]
+Homepage = "https://aransok.github.io/mozuk/"
+Source = "https://github.com/Aransok/mozuk"
+Issues = "https://github.com/Aransok/mozuk/issues"
+
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff==0.17.6"]
+dev = ["pytest>=8", "pytest-xdist>=3.5", "ruff==0.17.6"]
 forge = ["scikit-learn>=1.3", "pyflakes>=3.2"]
 bench = ["fastapi>=0.110", "uvicorn>=0.29", "pytest>=8", "playwright>=1.40"]
 
@@ -35,4 +42,5 @@ markers = [
     "needs_ollama: talks to a real local Ollama server (skipped in CI)",
     "needs_gpu: reads a real GPU (skipped in CI)",
     "needs_network: reaches a host other than this machine (skipped in CI)",
+    "timing: asserts on elapsed time; set by conftest, run serially after the parallel run",
 ]

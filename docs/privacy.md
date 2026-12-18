@@ -83,8 +83,9 @@ Nothing, unless you choose one of these:
    way, with your home path, user name and git email replaced, and a local model as the fallback.
    If you don't run these commands, nothing is sent.
 3. **The monthly report push** (optional). `mozuk forge report` writes numbers only, checked against a
-   deny-list, and refuses to push to any remote other than the one you configured. Use `--out` or
-   `--no-push` to keep it local.
+   deny-list, and writes it locally. It is pushed only when you run `mozuk forge report --push` to a git
+   remote you configure (`lab_remote` in `config.toml`, no default), and it refuses any other remote. With no
+   remote configured, nothing is pushed.
 
 Embeddings are computed by Ollama on `127.0.0.1`; that traffic never leaves your machine.
 Mozuk has no telemetry and makes no other network calls.

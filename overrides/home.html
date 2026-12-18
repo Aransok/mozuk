@@ -12,7 +12,7 @@
     <div class="mz-wrap">
       <div>
         <span class="mz-badge">Alpha 0.1.0a1</span>
-        <h1 id="mz-title">Claude Code forgets. <em>Mozuk remembers.</em></h1>
+        <h1 id="mz-title">Claude Code memory. <em>Mozuk remembers.</em></h1>
         <p>Local memory for Claude Code. Fully local, open source.</p>
         <div class="mz-actions">
           <a class="mz-btn mz-btn-primary" href="#install">Install</a>
@@ -103,6 +103,32 @@
   <section class="mz-section mz-install" id="install" aria-labelledby="mz-install-title">
     <h2 id="mz-install-title">Install</h2>
     {{ page.content }}
+  </section>
+
+  <section class="mz-section" aria-labelledby="mz-next-title">
+    <h2 id="mz-next-title">What's next</h2>
+    <p class="mz-lead">Built on the <code>next</code> branch and in testing now. Not in 0.1; planned for 0.2 (19 January) and later.
+      See the <a href="{{ 'roadmap/' | url }}">roadmap</a>.</p>
+    <div class="mz-numbers">
+      <div class="mz-num"><b class="mz-lab">Survives compaction</b><strong>F7</strong><span>saves the session before Claude Code compacts it, and tells the next turn where it was</span><em>in testing</em></div>
+      <div class="mz-num"><b class="mz-lab">Recall before you ask</b><strong>F5</strong><span>looks up past decisions when a prompt points back ("last time", "what did we decide")</span><em>p95 349 ms on one warm session (19 cue prompts); 300 ms gate not met; off by default in 0.2</em></div>
+      <div class="mz-num"><b class="mz-lab">Answers offline</b><strong>ask</strong><span>a local model answers from your history and cites the sessions it used</span><em>in testing</em></div>
+      <div class="mz-num"><b class="mz-lab">Learns how you work</b><strong>guide</strong><span>drafts a short working guide per project; you approve it line by line</span><em>in testing</em></div>
+      <div class="mz-num"><b class="mz-lab">Remembers what you built</b><strong>assets</strong><span>keeps generated 3D, UI and flows as the scripts that made them, to reuse</span><em>in testing</em></div>
+    </div>
+  </section>
+
+  <section class="mz-section" id="support" aria-labelledby="mz-support-title">
+    <h2 id="mz-support-title">Support Mozuk</h2>
+    <p class="mz-lead">Mozuk is free and stays free. Donations pay for the time and the test runs. There are no perks:
+      everyone gets the same Mozuk, whether they give or not.</p>
+    <div class="mz-numbers">
+      <a class="mz-num" href="https://github.com/sponsors/Aransok"><b class="mz-lab">Monthly or once</b><strong>GitHub Sponsors</strong><span>from $3 a month</span><em>github.com/sponsors/Aransok</em></a>
+      <a class="mz-num" href="https://buymeacoffee.com/doanidriz"><b class="mz-lab">Once</b><strong>Buy me a coffee</strong><span>card, no account needed</span><em>buymeacoffee.com/doanidriz</em></a>
+      <a class="mz-num" href="https://paypal.me/doancheto"><b class="mz-lab">Once</b><strong>PayPal</strong><span>any amount</span><em>paypal.me/doancheto</em></a>
+      <a class="mz-num" href="https://revolut.me/doantfot2"><b class="mz-lab">Once</b><strong>Revolut</strong><span>any amount, EUR</span><em>revolut.me/doantfot2</em></a>
+    </div>
+    <p class="mz-note">Starring the repo and <a href="https://github.com/Aransok/mozuk/issues/new/choose">reporting a bug</a> help just as much.</p>
   </section>
 
   <section class="mz-more">

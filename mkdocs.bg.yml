@@ -2,6 +2,7 @@
 # Built with --strict after mkdocs.yml. Untranslated pages link to the English site by absolute URL.
 INHERIT: mkdocs.yml
 site_url: https://aransok.github.io/mozuk/bg/
+site_description: "Памет за Claude Code, която работи локално: търси в минали сесии, решения и поправки офлайн. С отворен код, без облак."
 docs_dir: docs/bg
 theme:
   language: bg

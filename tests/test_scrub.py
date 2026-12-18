@@ -178,3 +178,16 @@ def test_linking_survives_scrubbing_with_planted_secrets(projects_tree, plant_se
             if b.get("type") == "tool_use":
                 ids.add(b["id"])
     assert set(projects_tree.tool_use_ids) <= ids
+
+
+def test_powershell_assignment_to_a_keys_variable_is_code_not_a_secret():
+    """$keys=@((Get-Content $f -Raw | ...).Keys) was replaced as a KEY=value secret (found on a real chat)."""
+    for line in ("$keys=@((Get-Content $f -Raw | ConvertFrom-Json -AsHashtable).Keys)\n",
+                 "$keys=(Get-Content $f -Raw | ConvertFrom-Json).Keys\n",
+                 "$tokens = @(Get-ChildItem -Recurse)\n"):
+        out, counts = scrub_text(line)
+        assert out == line and not counts
+    # a real value after the same kind of name is still replaced
+    real = "API_KEY=" + "".join(random.Random(7).choice(string.ascii_letters) for _ in range(14)) + "9"
+    out, counts = scrub_text(real + "\n")
+    assert out != real + "\n" and counts.get("generic") == 1

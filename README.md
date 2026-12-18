@@ -8,11 +8,13 @@
 
 <h1 align="center">Mozuk: offline memory for Claude Code</h1>
 
+<!-- mcp-name: io.github.Aransok/mozuk -->
+
 <p align="center">
   <b>Mozuk is an offline memory for Claude Code: it keeps every session on your own disk, scrubbed of secrets, lets Claude search it through an MCP server, and tells each new session where you left off.</b>
 </p>
 
-<p align="center"><b>Alpha (v0.1.0a2, 18 December 2026).</b> Tested on Windows and Linux (fresh install and full suite). macOS is untested. Something broke? <a href="https://github.com/Aransok/mozuk/issues/new/choose"><b>Report a bug</b></a>. See the <a href="CHANGELOG.md">changelog</a>.</p>
+<p align="center"><b>Alpha (v0.1.0a3, 18 December 2026).</b> Tested on Windows and Linux (fresh install and full suite). macOS is untested. Something broke? <a href="https://github.com/Aransok/mozuk/issues/new/choose"><b>Report a bug</b></a>. See the <a href="CHANGELOG.md">changelog</a>.</p>
 
 <p align="center">
   <a href="https://github.com/Aransok/mozuk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Aransok/mozuk/actions/workflows/ci.yml/badge.svg"></a>
@@ -28,6 +30,17 @@
   <img alt="Terminal demo on an invented project: a new Claude Code session says hi and Mozuk's handoff shows the last task, decisions and next step." src="docs/assets/handoff-demo.gif" width="760">
 </p>
 <p align="center"><sub>Recorded on an invented project, not real history.</sub></p>
+
+The same handoff as text, as `mozuk demo handoff` prints it at the start of a session (invented data):
+
+```text
+mozuk handoff: last worked 2026-12-14
+history indexed until 2026-12-16
+last task: add a coupon code field to checkout
+decision: We decided to switch the cart from SQLite to Postgres.
+decision: We decided to use SQLite for the cart: one server, no extra service to run.
+more: mozuk_history
+```
 
 <p align="center"><a href="https://aransok.github.io/mozuk/">Docs</a> | <a href="#quickstart">Quickstart</a> | <a href="#support">Support</a> | <a href="#license">License</a></p>
 
@@ -59,33 +72,46 @@ Everything runs on your machine. See [Privacy](#privacy).
 > **Alpha.** Needs Python 3.11+, [uv](https://docs.astral.sh/uv/) and Claude Code. Search by meaning needs
 > [Ollama](https://ollama.com/); without it, search works by keyword only.
 
-1. Install the program:
-   ```bash
-   uv tool install git+https://github.com/Aransok/mozuk
-   ```
-2. Connect it to Claude Code (the hooks, then the `mozuk_history` tool):
-   ```bash
-   claude plugin marketplace add Aransok/mozuk
-   claude plugin install mozuk@mozuk
-   claude mcp add --transport stdio --scope user mozuk -- mozuk-mcp
-   ```
-3. Archive your sessions and import them into the search index:
-   ```bash
-   mozuk install
-   ```
-   With little free RAM the import still runs, by keyword only, or waits for a later session start; nothing fails.
-4. Check the setup and do what it prints:
-   ```bash
-   mozuk doctor
-   ```
-   Every line should read OK. WARN lines are advice, SKIP lines are features you have not set up (backups, for
-   example).
-5. Optional, search by meaning (needs 3.8 GB of free RAM for the first index[^3]):
-   Works without Ollama (keyword search). Install Ollama for semantic search, then run `mozuk history index` to upgrade.
-   ```bash
-   ollama pull bge-m3
-   mozuk history index
-   ```
+Two commands:
+
+```bash
+uv tool install git+https://github.com/Aransok/mozuk
+mozuk setup
+```
+
+`mozuk setup` walks through every step and asks before each change (`--dry-run` shows the plan and changes nothing,
+`--yes` answers yes for scripted installs): where the data folder lives, Claude Code's `cleanupPeriodDays` (Claude
+Code deletes sessions after 30 days by default ([settings](https://docs.anthropic.com/en/docs/claude-code/settings)); setup offers 3650, backs up `settings.json` and shows the diff), the
+honest-mode rules, the plugin and the MCP server, Ollama and `bge-m3` for search by meaning (optional), archiving the
+sessions still on disk, and last `mozuk doctor`.
+
+The same steps by hand, in order:
+
+```bash
+claude plugin marketplace add Aransok/mozuk
+claude plugin install mozuk@mozuk
+claude mcp add --transport stdio --scope user mozuk -- mozuk-mcp
+mozuk install
+mozuk doctor
+```
+
+A healthy `mozuk doctor` line looks like this one, copied from a real run:
+
+```text
+archive age         OK      newest 0.0 days old
+```
+
+Every line should read OK. WARN lines are advice, SKIP lines are features you have not set up (backups, for
+example), and each FIX line gives the exact command to run. With little free RAM, `mozuk install` still runs the
+import by keyword only, or waits for a later session start; nothing fails.
+
+**Optional, search by meaning** (needs 3.8 GB of free RAM for the first index[^3]).
+Works without Ollama (keyword search). Install Ollama for semantic search, then run `mozuk history index` to upgrade:
+
+```bash
+ollama pull bge-m3
+mozuk history index
+```
 
 Then open a new Claude Code session and ask "what did we do last week?".
 
@@ -113,6 +139,7 @@ More in the [docs](https://aransok.github.io/mozuk/quickstart/).
 
 - Honest mode is on by default. `mozuk install --no-honest` removes the rules.
 - The session-start handoff is on by default. Turn it off with `enabled = false` under `[handoff]`.
+- F7 (0.2, off by default): set `enabled = true` under `[f7]` and Mozuk catches each compaction: it indexes the session first and tells Claude, after the compact, where it left off.
 - Embedding new turns right after they happen is off by default. Turn it on with `live_embed = true` under `[history]`;
   it needs Ollama with `bge-m3` and skips itself when less than `live_embed_min_ram_gb` (default 2.0) is free. ([default](src/mozuk/config.py))
 
@@ -175,6 +202,7 @@ Details: [Architecture](https://aransok.github.io/mozuk/architecture/).
 
 Measured on the author's own archive and test runs. Counts are rounded and aggregate.
 
+- F5 auto-recall (built on `next`, not in 0.1): p95 349 ms in one warm session, 19 cue prompts. The 300 ms gate is not met, so it stays off by default for 0.2.[^6]
 - History search, alpha: 42 of 45 answers correct (93%, hand-graded) when the answer was in the tool output; Sonnet answering from `mozuk_history` on 50 saved searches.[^5]
 - No invented facts on 0 of 20 held-out questions that have no answer in the history (English and Bulgarian), run once.[^5]
 - Real-world scale: ~900 sessions and ~360 subagent runs; ~4.7 GB of transcripts kept in a ~1.0 GB archive (~4.8x smaller).[^1]
@@ -215,6 +243,11 @@ Checked on 2026-12-14; each line with a quote from its source is in [docs/_resea
 - **Scrubbed before write.** API keys (including `sk-ant-`, AWS, GitHub, Stripe), JWTs,
   private key blocks, connection strings, passwords in URLs and `.env`-style secrets are
   replaced with `[SECRET:<type>:<hash8>]` before a line reaches disk. Logs hold counts only.
+  A fake password before and after, the second line copied from running the scrubber:
+  ```text
+  psql postgres://demo:not-a-real-password@localhost:5432/shop
+  psql postgres://demo:[SECRET:connection-string:b3e5b90b]@localhost:5432/shop
+  ```
   Binary files (images, PDFs and the like) cannot be scrubbed, so only their name, size and hash are kept.
   Emails, IBANs and a secret written in a plain sentence are not caught.
   After an upgrade, `mozuk archive --rescrub` shows what today's rules would change in an old archive.
@@ -341,5 +374,7 @@ See [NOTICE](NOTICE) for third-party notices.
 [^2]: Phase 1 verification table, rows R2, R4, R5 and "Other checks": [docs/_research/numbers.md](docs/_research/numbers.md), section "Verification status".
 [^3]: Embedding bake-off: [docs/_research/numbers.md](docs/_research/numbers.md), section "Embedding bake-off". The bake-off's own speed-weighted rule ranked a faster model first; bge-m3 was chosen for its cross-language score.
 [^4]: Judge check, provisional: [docs/_research/numbers.md](docs/_research/numbers.md), section "Judge check".
+[^6]: One-session F5 latency run: [docs/_research/numbers.md](docs/_research/numbers.md), section "F5 auto-recall latency".
+
 [^5]: Alpha end-to-end check, counts only: [docs/_research/numbers.md](docs/_research/numbers.md), section "History search, alpha".
 [^3]: Memory and disk: [docs/_research/numbers.md](docs/_research/numbers.md), section "Memory and disk". The 1 GB and 3.8 GB floors are limits set above those measurements, not measurements.

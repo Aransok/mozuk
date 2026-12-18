@@ -158,7 +158,7 @@ def test_sync_fast_forwards_and_git_pull_is_the_only_writing_call(tmp_path, monk
         return real(args, **kw)
 
     monkeypatch.setattr(subprocess, "run", spy)
-    assert F.sync({"lab_repo": repo}) is None
+    assert F.sync({"lab_repo": repo, "lab_remote": LAB}) is None
     assert (repo / "feedback" / "2026-11.md").is_file()
     assert all(c[0] == "git" for c in calls) and {c[3] for c in calls} <= {"remote", "rev-parse", "pull"}
     assert [c[3:] for c in calls if c[3] == "pull"] == [["pull", "--ff-only", "--no-rebase"]]
@@ -171,15 +171,15 @@ def test_sync_never_merges_a_diverged_branch_and_doctor_says_so(tmp_path):
     git(repo, "add", "local.txt")
     git(repo, "commit", "-q", "-m", "local")
     head = git(repo, "rev-parse", "HEAD")
-    assert F.sync({"lab_repo": repo}) == F.NOT_FF
+    assert F.sync({"lab_repo": repo, "lab_remote": LAB}) == F.NOT_FF
     assert git(repo, "rev-parse", "HEAD") == head and not (repo / "feedback").exists()
-    c = doctor._check_feedback({"lab_repo": repo}, time.time())
+    c = doctor._check_feedback({"lab_repo": repo, "lab_remote": LAB}, time.time())
     assert c.ok is False and "not a fast-forward" in c.detail
 
 
 def test_sync_refuses_another_remote(tmp_path):
     repo, _ = lab(tmp_path, "Aransok/mozuk")
-    assert "not the configured private lab remote" in F.sync({"lab_repo": repo})
+    assert "not the configured private lab remote" in F.sync({"lab_repo": repo, "lab_remote": LAB})
 
 
 def at(*a):
@@ -188,12 +188,12 @@ def at(*a):
 
 def test_doctor_report_line(tmp_path):
     repo, _ = tracked_lab(tmp_path)
-    cfg = {"lab_repo": repo}
+    cfg = {"lab_repo": repo, "lab_remote": LAB}
     assert doctor._check_report(cfg, at(2026, 12, 1, 20, 39)).detail == "no report on the remote for 2026-10"
     assert doctor._check_report(cfg, at(2026, 12, 1, 20, 40)).detail == "no report on the remote for 2026-11"
     p = R.write_report(repo, "2026-11", GOLDEN)
     c = doctor._check_report(cfg, at(2026, 12, 2))
-    assert c.ok is False and c.detail == "report not pushed: 2026-11" and c.fix == "mozuk forge report --month 2026-11"
+    assert c.ok is False and c.detail == "report not pushed: 2026-11" and c.fix == "mozuk forge report --push --month 2026-11"
     git(repo, "add", "reports")
     git(repo, "commit", "-q", "-m", "r")
     assert doctor._check_report(cfg, at(2026, 12, 2)).fix.endswith("push origin HEAD")
@@ -206,9 +206,9 @@ def test_doctor_report_line(tmp_path):
 def test_monthly_job_pulls_reports_pushes_and_reads_no_input(env, tmp_path, capsys, monkeypatch):  # noqa: F811
     repo, bare = tracked_lab(tmp_path)
     cloud_writes(tmp_path, bare, "2026-10.md")
-    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo)})
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
     monkeypatch.setattr(builtins, "input", lambda *a: pytest.fail("the monthly job must not ask"))
-    assert cli.main(["forge", "report", "--month", "2026-11"]) == 0
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11"]) == 0
     assert "feedback 2026-10: " in git(bare, "show", "main:reports/monthly/2026-11.md")
 
 

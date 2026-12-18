@@ -383,16 +383,21 @@ def run_smoke(cfg, apps=APPS, setups=SETUPS, dry_run=False, apps_dir=APPS_DIR, r
 
 
 def add_bench_parser(subparsers):
-    """Adds `bench smoke` to the mozuk argument parser."""
+    """Adds `bench smoke`, `bench models`, `bench chart` and `bench rank` to the mozuk argument parser."""
     bench = subparsers.add_parser("bench", help="benchmarks").add_subparsers(dest="bench_cmd", required=True)
     smoke = bench.add_parser("smoke", help="Haiku builds the smoke apps with the normal setup (A) and bare (B)")
     smoke.add_argument("--apps", default=",".join(APPS), help="comma-separated, default: %(default)s")
     smoke.add_argument("--setups", default=",".join(SETUPS), help="comma-separated, default: %(default)s")
     smoke.add_argument("--repeat", type=int, default=1, help="runs per app and setup, default: %(default)s")
     smoke.add_argument("--dry-run", action="store_true", help="print the planned runs and commands, run nothing")
+    from mozuk.bench import matrix
+    matrix.add_parsers(bench)
 
 
 def run_from_args(cfg, args):
+    if getattr(args, "bench_cmd", "smoke") in ("models", "chart", "rank"):
+        from mozuk.bench import matrix
+        return matrix.run_cli(cfg, args)
     def split(text):
         return [x.strip() for x in text.split(",") if x.strip()]
 

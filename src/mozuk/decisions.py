@@ -232,8 +232,96 @@ def _phrase_at(low):
     return next((m.start() for rx in (*_ACT, _WE, _I, _SUGGEST) if (m := rx.search(low))), 0)
 
 
-def mine_doc(source, msgs):
-    """[(line, speaker, confidence, sentence, around)] for one chat or session; msgs are {line, role, text} in order."""
+# E9 (specs/e9-decisions.md, experiment, off by default): statement sentences are judged by bge-m3 similarity to
+# these fresh examples instead of the phrase regexes. Never taken from an eval set.
+E9_YES = (
+    "We decided to use SQLite instead of Postgres.", "Going with the free tier for now.",
+    "Final call: the default stays off.", "We dropped the cloud sync feature.", "From now on we deploy only from main.",
+    "I chose bge-m3 as the embedding model.", "Let's go with option B.", "We switched the frontend from React to Svelte.",
+    "Never push without asking me first.", "The plan is approved, build it.", "We will not support Windows 7.",
+    "Decision: keep the regexes as the fallback.", "Approved: move the backups to the external drive.",
+    "We agreed to ship on Friday.", "Use tabs, not spaces, in this repo.",
+    "Решихме да използваме SQLite вместо Postgres.", "Избрахме безплатния план засега.", "Отиваме с вариант Б.",
+    "Окончателно: функцията остава изключена.", "Махнахме синхронизацията с облака.",
+    "Оттук нататък деплойваме само от main.", "Никога не пускай push без да ме питаш.", "Одобрявам плана, давай.",
+    "Минаваме от React на Svelte.",
+    "Reshihme da polzvame SQLite vmesto Postgres.", "Otivame s variant B.", "Izbrahme bezplatniya plan zasega.",
+    "Mahnahme sinhronizaciyata s oblaka.", "Nikoga ne puskai push bez da me pitash.", "Odobryavam plana, davai.")
+E9_NO = (
+    "I fixed the typo in the README.", "The tests pass now.", "Here is the output of the build.",
+    "I moved the helper function to utils.py.", "Let me check the logs first.",
+    "This function reads the config file and returns a dict.", "The server returned a 500 error.",
+    "I added a test for the parser.", "Thanks, that works.", "Running the full suite now.", "The file has 300 lines.",
+    "Not sure which database to use yet.", "Maybe we could try a different model later.",
+    "Here are three options to compare.", "I updated the docs and the changelog.",
+    "Оправих грешката в README.", "Тестовете минават вече.", "Ето резултата от билда.", "Преместих функцията в utils.py.",
+    "Сървърът върна грешка 500.", "Не съм сигурен коя база да ползваме.", "Може би ще пробваме друг модел по-късно.",
+    "Благодаря, работи.", "Пускам всички тестове сега.",
+    "Opravih greshkata v README.", "Testovete minavat veche.", "Eto rezultata ot builda.",
+    "Ne sam siguren koya baza da polzvame.", "Mozhe bi shte probvame drug model po-kasno.", "Blagodarya, raboti.")
+E9_THRESHOLD = 0.2  # margin, dev-split fit 2026-12-15 (scripts/e9_eval.py); E9 failed its keep rule, stays off
+
+
+class E9:
+    """margin(texts): max cosine to E9_YES minus max cosine to E9_NO, one embed call for all texts."""
+
+    def __init__(self, emb, threshold=E9_THRESHOLD):
+        self.emb, self.threshold, self._ex = emb, threshold, None
+
+    def margin(self, texts):
+        import numpy as np
+        if self._ex is None:
+            v = self._unit(self.emb.embed_docs(list(E9_YES + E9_NO)))
+            self._ex = v[:len(E9_YES)], v[len(E9_YES):]
+        if not texts:
+            return np.zeros(0)
+        v = self._unit(self.emb.embed_docs(list(texts)))
+        return (v @ self._ex[0].T).max(1) - (v @ self._ex[1].T).max(1)
+
+    @staticmethod
+    def _unit(a):
+        import numpy as np
+        return a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
+
+
+def detector(cfg):
+    """None (the rules, default) or an E9 detector for `[decisions] detector = "e9"`."""
+    dc = cfg.get("decisions", {})
+    if dc.get("detector", "rules") != "e9":
+        return None
+    from mozuk.forge.embed import cached
+    return E9(cached(cfg), float(dc.get("e9_threshold", E9_THRESHOLD)))
+
+
+def _mine_e9(source, msgs, det):
+    """mine_doc with E9 for statements: language-neutral filters only (empty, "?"), approvals unchanged."""
+    cand = [(i, sent) for i, m in enumerate(msgs) for sent, low in _sentences(m["text"], m["role"])
+            if low and not low.endswith("?")]
+    keep = det.margin([s for _, s in cand]) >= det.threshold
+    fired = {}
+    for (i, sent), k in zip(cand, keep):
+        if k:
+            fired.setdefault(i, []).append(sent)
+    out = []
+    for i, m in enumerate(msgs):
+        prev = msgs[i - 1] if i else None
+        out += [(m["line"], m["role"], "e9", s[:300], around(m["text"], s)) for s in fired.get(i, [])]
+        if m["role"] == "user" and prev and prev["role"] == "assistant":
+            for how, q in _approvals(m["text"], prev["text"]):
+                out.append((m["line"], m["role"], "high", f"{how}: {q}",
+                            " ".join(f"[question] {q} [answer] {m['text']}".split())[:AROUND]))
+    return out
+
+
+def mine_doc(source, msgs, det=None):
+    """[(line, speaker, confidence, sentence, around)] for one chat or session; msgs are {line, role, text} in order.
+    det: an E9 detector (experiment); when its embedder fails the rules below run instead."""
+    if det is not None:
+        from mozuk.forge.embed import EmbedError
+        try:
+            return _mine_e9(source, msgs, det)
+        except EmbedError:
+            pass
     out = []
     for i, m in enumerate(msgs):
         role, nxt, prev = m["role"], (msgs[i + 1] if i + 1 < len(msgs) else None), (msgs[i - 1] if i else None)
@@ -259,11 +347,11 @@ def mine_doc(source, msgs):
     return out
 
 
-def mine(conn, skip=()):
+def mine(conn, skip=(), det=None):
     """{id: row} for every decision in the index; the same decision twice in one document is one row. Documents in
     skip (the held-out excluded chats, such as an eval report chat) are never mined."""
     docs = {}
-    for c in conn.execute("SELECT source, doc_id, project, archive_path, line, part, ts, role, text FROM chunk WHERE role != 'summary' "
+    for c in conn.execute("SELECT source, doc_id, project, archive_path, line, part, ts, role, text FROM chunk WHERE role NOT IN ('summary', 'note') "
                           "ORDER BY source, doc_id, line, part"):
         d = docs.setdefault((c["source"], c["doc_id"]), {"meta": c, "msgs": []})
         if d["msgs"] and d["msgs"][-1]["line"] == c["line"] and d["msgs"][-1]["role"] == c["role"]:
@@ -275,7 +363,7 @@ def mine(conn, skip=()):
         if doc_id in skip:
             continue
         by_line = {m["line"]: m for m in d["msgs"]}
-        for line, speaker, conf, text, ctx in mine_doc(source, d["msgs"]):
+        for line, speaker, conf, text, ctx in mine_doc(source, d["msgs"], det):
             i = _did(source, doc_id, speaker, text)
             m = by_line[line]
             out.setdefault(i, {"id": i, "source": source, "doc_id": doc_id, "project": d["meta"]["project"],
@@ -373,7 +461,7 @@ def sync(cfg):
     conn = open_db(d)
     try:
         from mozuk import heldout
-        found = mine(conn, heldout.excluded(d))
+        found = mine(conn, heldout.excluded(d), detector(cfg))
         from mozuk.history import history_config
         rules = mine_rules(rule_files(cfg)) if history_config(cfg)["sources"]["rules"] else {}
         found.update(rules)

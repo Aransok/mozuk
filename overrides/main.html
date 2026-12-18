@@ -4,7 +4,7 @@
 {#- Search result title: keywords on the home page, "Page - Mozuk" elsewhere. -#}
 {% block htmltitle %}
 {% if page and page.is_homepage %}
-  <title>{{ config.site_name }}: offline memory for Claude Code</title>
+  <title>{{ page.meta.seo_title or (config.site_name ~ ": offline memory for Claude Code") }}</title>
 {% else %}
   {{ super() }}
 {% endif %}
@@ -12,7 +12,7 @@
 
 {% block extrahead %}
 {% if page %}
-  {% set title = config.site_name if page.is_homepage else (page.title ~ " - " ~ config.site_name) %}
+  {% set title = (page.meta.seo_title or config.site_name) if page.is_homepage else (page.title ~ " - " ~ config.site_name) %}
   {% set description = page.meta.description or config.site_description %}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ config.site_name }}">
@@ -33,15 +33,19 @@
    "description": {{ description | tojson }},
    "url": "{{ config.site_url }}",
    "applicationCategory": "DeveloperApplication",
-   "operatingSystem": "Windows, Linux",
-   "softwareVersion": "0.1.0a1",
+   "operatingSystem": "Windows, macOS, Linux",
+   "softwareVersion": {{ config.extra.version | tojson }},
    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
    "isAccessibleForFree": true,
    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
    "codeRepository": "https://github.com/Aransok/mozuk",
+   "downloadUrl": "https://github.com/Aransok/mozuk/releases/tag/v{{ config.extra.version }}",
    "author": {"@type": "Person", "name": "Doan Idriz", "url": "https://github.com/Aransok"},
    "keywords": "Claude Code, memory, MCP, local-first, offline, RAG, Ollama, SQLite, semantic search"}
   </script>
+{% endif %}
+{% if page.meta.faq_ld %}
+  <script type="application/ld+json">{{ page.meta.faq_ld | safe }}</script>
 {% endif %}
 {% endif %}
 {% endblock %}

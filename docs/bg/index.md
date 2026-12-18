@@ -1,7 +1,8 @@
 ---
 template: home-bg.html
 title: Mozuk
-description: Claude Code забравя. Mozuk помни. Памет за Claude Code, която работи изцяло на твоя компютър. С отворен код.
+seo_title: "Mozuk: локална памет за Claude Code, офлайн и с отворен код"
+description: "Памет за Claude Code, която работи локално: търси в минали сесии, решения и поправки офлайн. С отворен код, без облак."
 hide:
   - navigation
   - toc

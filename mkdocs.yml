@@ -1,5 +1,5 @@
 site_name: Mozuk
-site_description: Local, offline memory for Claude Code. Search past sessions, decisions and fixes. Open source, no cloud.
+site_description: "Claude Code memory that runs locally: search past sessions, decisions and fixes offline. Open source, no cloud, no account."
 site_url: https://aransok.github.io/mozuk/
 repo_url: https://github.com/Aransok/mozuk
 repo_name: Aransok/mozuk
@@ -41,6 +41,7 @@ theme:
     - content.code.copy
 
 extra:
+  version: "0.1.0a3" # shown in the homepage structured data; bump with the release
   alternate:
     - name: English
       link: https://aransok.github.io/mozuk/
@@ -59,6 +60,7 @@ extra_css:
 hooks:
   - overrides/llms_hook.py
   - overrides/i18n_hook.py # EN / БГ switcher and hreflang point at the same page in the other language
+  - overrides/faq_ld.py # FAQPage structured data from faq.md, same wording
   - overrides/blog_rules.py # blog and timeline: paid-plan words, dashes, What's next; fails the build
 
 plugins:

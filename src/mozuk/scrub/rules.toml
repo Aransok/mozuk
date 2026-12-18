@@ -55,10 +55,11 @@ regex = '''[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@"'\\]{1,100}:([^\s@/"'\\]{1,200
 # value is replaced. Optional quotes may be JSON-escaped (\"). Values that
 # are placeholders, plain words or plain numbers (token counts) are kept.
 # The lookbehind stops a match inside a [SECRET:...] marker.
+# A value that starts a PowerShell expression is code, not a secret: @( ... or (Get-Content ....
 [[rule]]
 id = "generic"
 group = 1
-placeholder = '''(?i)^(?:\[SECRET:.*|x+|\*+|\.+|<.*|\$.*|%.*|\{.*|.*(?:your|example|placeholder|changeme|redacted|dummy|sample|xxxx).*|[a-z_.-]+|[0-9]+|[A-Za-z_][A-Za-z0-9_.]*\(.*)$'''
+placeholder = '''(?i)^(?:\[SECRET:.*|x+|\*+|\.+|<.*|\$.*|%.*|\{.*|.*(?:your|example|placeholder|changeme|redacted|dummy|sample|xxxx).*|[a-z_.-]+|[0-9]+|[A-Za-z_][A-Za-z0-9_.]*\(.*|@\(.*|\(+(?:get|set|new|read|select|convertfrom|convertto|import|export|test|invoke|join|split|resolve|where|foreach|out|write|remove|add|start|stop)-[a-z]+.*)$'''
 regex = '''(?i)(?<![\[:A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,100}(?:key|secret|token|passwd|password|pwd)[A-Za-z0-9_.-]{0,100}(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?([^\s"'\\,;}\]]{8,})'''
 
 [[rule]]

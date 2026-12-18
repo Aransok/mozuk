@@ -4,7 +4,7 @@ description: "Install Mozuk, connect it to Claude Code and search your past sess
 
 # Quickstart
 
-Mozuk v0.1.0a2 is an alpha, developed on Windows. CI passes on Windows, macOS and Linux. It has not been tried on a real Mac yet.
+Mozuk v0.1.0a3 is an alpha, developed on Windows. CI passes on Windows, macOS and Linux. It has not been tried on a real Mac yet.
 
 ## What you need
 
@@ -13,7 +13,20 @@ Mozuk v0.1.0a2 is an alpha, developed on Windows. CI passes on Windows, macOS an
 - Optional: [Ollama](https://ollama.com/) for search by meaning (keyword search works without it)
 - Optional: [restic](https://restic.net/) for backups (on Windows: `winget install restic.restic`)
 
-## Five steps
+## One command
+
+```bash
+uv tool install git+https://github.com/Aransok/mozuk
+mozuk setup
+```
+
+`mozuk setup` goes through the steps below in one run and asks before every change; the default answer is No.
+`mozuk setup --dry-run` shows the whole plan and changes nothing; `mozuk setup --yes` answers yes to everything, for
+scripted installs. It also offers two things the steps below leave to you: raising Claude Code's
+`cleanupPeriodDays` (backup of `settings.json` first, diff shown), and `ollama pull bge-m3` when Ollama is installed.
+A rerun skips what is already set.
+
+## The same, in five steps by hand
 
 1. Install the program:
    ```bash
@@ -54,6 +67,18 @@ The floors are set above what was measured: about 1.3 GB in total (Mozuk plus th
 A keyword-only import took about 0.1 GB. ([measured](https://github.com/Aransok/mozuk/blob/main/docs/_research/numbers.md))
 Disk: the data folder was about 14 times the size of the transcripts in that small test, mostly the embedding vectors. ([measured](https://github.com/Aransok/mozuk/blob/main/docs/_research/numbers.md))
 A keyword-only index was about 2 times. ([measured](https://github.com/Aransok/mozuk/blob/main/docs/_research/numbers.md)) Keep a few GB free for a large history.
+
+## Try it without your own data
+
+`mozuk demo` builds a small made-up history (three fake projects, a reversed decision, an old bug fix) in its own folder
+and runs a few example questions and a session handoff on it. It never reads or writes your real history.
+
+```bash
+mozuk demo
+mozuk demo ask "what did we decide about the cart database?"
+mozuk demo handoff trail-map
+mozuk demo clean
+```
 
 ## More
 
@@ -96,3 +121,24 @@ stdio server with `python -m mozuk.mcp_server`. The other Forge commands (`label
 
 Config lives in `~/.mozuk/config.toml` (or the path in `MOZUK_CONFIG`). The data folder defaults
 to `~/.mozuk/data/` and can be moved with `MOZUK_DATA`.
+
+### Handoff notes (opt-in)
+
+Some sessions write a note for the next one, such as `HANDOFF.md`. Mozuk can make those notes searchable:
+
+```toml
+[history]
+note_files = ["HANDOFF.md", "NOTES.md", "DECISIONS.md"]
+```
+
+The next `mozuk history index` picks them up from the archive. What to know:
+
+- Only the Write tool counts: the full file a session wrote. Edits are partial diffs and stay out.
+- Each hit starts with `note snapshot from <date>: <file>; the file on disk may be newer`. A note is what a session
+  wrote that day, not the file as it is now.
+- A note is model-written, so it never ranks above your own messages or a decision. When a note and a chat line or a
+  decision disagree, the answer shows both with dates and a `NOTE CONFLICT` line, and picks no winner; only a decision
+  you confirmed is listed first.
+- Notes go through the same scrubber as every chunk, but a secret written as a plain sentence or an email address is
+  not caught. Each note is cut at 20 KB ([`NOTE_CAP`](https://github.com/Aransok/mozuk/blob/main/src/mozuk/history.py)).
+- Up to 20 file names ([`NOTE_FILES_MAX`](https://github.com/Aransok/mozuk/blob/main/src/mozuk/history.py)), matched on the file name only, any case. `mozuk doctor` warns about entries it ignores.

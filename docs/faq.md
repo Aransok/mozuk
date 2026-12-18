@@ -7,7 +7,7 @@ description: "Answers about Mozuk: whether it sends transcripts anywhere, if you
 **Does Mozuk send my transcripts anywhere?**
 No. The archive, index and embeddings stay on your machine. The only data that can leave is an
 encrypted restic backup if you set a remote, short scrubbed summaries if you run the optional Haiku
-commands, and a numbers-only monthly report if you push it. See [Privacy](privacy.md).
+commands, and a numbers-only monthly report if you run `mozuk forge report --push` to a remote you configure. See [Privacy](privacy.md).
 
 **Why keep transcripts at all?**
 Claude Code removes old sessions after its cleanup period. Mozuk keeps an append-only copy, and

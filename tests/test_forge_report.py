@@ -20,7 +20,7 @@ CANARY_SENTENCE = "please frobnicate the quokka spreadsheet"
 CANARY_AGENT = "my-quirky-agent"
 SID = {"n1": "11111111-aaaa-bbbb-cccc-000000000001", "n2": "11111111-aaaa-bbbb-cccc-000000000002",
        "n3": "11111111-aaaa-bbbb-cccc-000000000003", "o1": "11111111-aaaa-bbbb-cccc-000000000004"}
-LAB = "Aransok/mozuk-lab"
+LAB = "example/lab"
 
 
 def make_brain(data):
@@ -344,8 +344,8 @@ def test_cli_out_dir_writes_numbers_only_and_never_pushes(env, tmp_path, capsys,
 
 def test_cli_dry_run_prints_the_report_and_checks_the_remote(env, tmp_path, capsys, monkeypatch):
     repo, bare = lab(tmp_path)
-    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo)})
-    assert cli.main(["forge", "report", "--month", "2026-11", "--dry-run"]) == 0
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "sessions: 3" in out and "dry run: remote ok" in out
     assert not (repo / "reports").exists()
@@ -354,16 +354,16 @@ def test_cli_dry_run_prints_the_report_and_checks_the_remote(env, tmp_path, caps
 
 def test_cli_full_run_writes_commits_and_pushes(env, tmp_path, capsys, monkeypatch):
     repo, bare = lab(tmp_path)
-    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo)})
-    assert cli.main(["forge", "report", "--month", "2026-11"]) == 0
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11"]) == 0
     assert "pushed Monthly report 2026-11" in capsys.readouterr().out
     assert git(bare, "show", "--name-only", "--format=", "main").split() == ["reports/monthly/2026-11.md"]
 
 
 def test_cli_wrong_remote_exits_1_and_keeps_the_file(env, tmp_path, capsys, monkeypatch):
     repo, bare = lab(tmp_path, "Aransok/mozuk")
-    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo)})
-    assert cli.main(["forge", "report", "--month", "2026-11"]) == 1
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11"]) == 1
     assert "refused" in capsys.readouterr().err
     assert (repo / "reports" / "monthly" / "2026-11.md").exists()
     assert git(bare, "rev-list", "--count", "main").strip() == "1"
@@ -380,3 +380,51 @@ def test_cli_deny_list_hit_writes_nothing(env, tmp_path, capsys, monkeypatch):
 def test_cli_rejects_a_bad_month(env, capsys):
     with pytest.raises(SystemExit):
         cli.main(["forge", "report", "--month", "2026-13"])
+
+
+# ---- push is explicit: --push AND a configured remote that matches origin ----
+
+def test_cli_without_push_never_pushes_and_says_how(env, tmp_path, capsys, monkeypatch):
+    repo, bare = lab(tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
+    monkeypatch.setattr(cli, "push_report", lambda *a, **k: pytest.fail("must not push without --push"))
+    assert cli.main(["forge", "report", "--month", "2026-11"]) == 0
+    assert "not pushed" in capsys.readouterr().out
+    assert (repo / "reports" / "monthly" / "2026-11.md").exists()
+    assert git(bare, "rev-list", "--count", "main").strip() == "1"
+
+
+def test_cli_no_remote_writes_locally_and_prints_how_to_configure(env, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "push_report", lambda *a, **k: pytest.fail("no remote: must not push"))
+    assert cli.main(["forge", "report", "--month", "2026-11"]) == 0
+    out = capsys.readouterr().out
+    assert "wrote 2026-11.md" in out and "lab_remote" in out
+    assert (env / "reports" / "monthly" / "2026-11.md").exists()
+
+
+def test_cli_push_without_remote_is_refused_with_a_message(env, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "push_report", lambda *a, **k: pytest.fail("no remote: must not push"))
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11"]) == 1
+    err = capsys.readouterr().err
+    assert "refused" in err and "lab_remote" in err
+
+
+def test_cli_push_with_mismatched_origin_is_refused(env, tmp_path, capsys, monkeypatch):
+    repo, bare = lab(tmp_path, "someone/else")
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11"]) == 1
+    assert "refused" in capsys.readouterr().err
+    assert git(bare, "rev-list", "--count", "main").strip() == "1"
+
+
+def test_cli_push_with_configured_remote_reaches_the_push_path(env, tmp_path, capsys, monkeypatch):
+    repo, _ = lab(tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda: {**load_config(), "lab_repo": str(repo), "lab_remote": LAB})
+    calls = []
+    monkeypatch.setattr(cli, "push_report", lambda r, p, m, remote: calls.append((m, remote)) or "pushed (mock)")
+    assert cli.main(["forge", "report", "--push", "--month", "2026-11"]) == 0
+    assert calls == [("2026-11", LAB)]
+
+
+def test_public_default_has_no_remote():
+    assert R.DEFAULT_LAB_REMOTE == "" and R.remote_ok(".", "") is False

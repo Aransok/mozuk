@@ -190,6 +190,20 @@ def _check_archive(cfg, now):
     return Check("archive age", age <= 2 * DAY, f"newest {age / DAY:.1f} days old", "mozuk archive")
 
 
+def _check_scrub_rules(cfg, now):
+    """The scrub rules change between releases; text archived earlier keeps the old rules until a rescrub."""
+    root = Path(cfg["data_dir"]) / "archive"
+    if not root.is_dir() or not any(root.rglob("*.zst")):
+        return Check("scrub rules", True, "nothing archived yet", "mozuk archive")
+    from mozuk import rescrub
+    old = rescrub.stamped(cfg["data_dir"])
+    if old == rescrub.rules_hash():
+        return Check("scrub rules", True, f"archive scrubbed with the current rules ({old})", "mozuk archive --rescrub")
+    why = ("no record of the rules the archive was scrubbed with" if old is None
+           else "the scrub rules changed since the archive was last scrubbed")
+    return Check("scrub rules", False, why, "mozuk archive --rescrub (dry run), then --rescrub --apply", warn=True)
+
+
 def _check_backup(cfg, now):
     if cfg.get("backup_backend", "local") == "s3":
         return Check("backup age", None, "not checked for s3", "mozuk backup")
@@ -220,9 +234,9 @@ def _report_due(now):
 
 def _check_report(cfg, now):
     """F35, F36: read from local refs only (a push updates them)."""
-    repo, fix = lab_repo(cfg), "mozuk forge report"
+    repo, fix = lab_repo(cfg), "mozuk forge report --push"
     if not is_lab(repo, cfg):
-        return Check("monthly report", None, "no lab repo with the private remote", fix)
+        return Check("monthly report", None, "no lab_remote configured (optional: mozuk forge report --push needs one)", fix)
     due = _report_due(now)
     problems = []
     for m in sorted({f.stem for f in (repo / "reports" / "monthly").glob("*.md")} | {due}):
@@ -232,10 +246,10 @@ def _check_report(cfg, now):
             problems.append(f"report not pushed: {m}")
             committed = (git(repo, "cat-file", "-e", f"HEAD:{rel}").returncode == 0
                          and git(repo, "diff", "--quiet", "HEAD", "--", rel).returncode == 0)
-            fix = f'git -C "{repo}" push origin HEAD' if committed else f"mozuk forge report --month {m}"
+            fix = f'git -C "{repo}" push origin HEAD' if committed else f"mozuk forge report --push --month {m}"
         elif not there:
             problems.append(f"no report on the remote for {m}")
-            fix = f"mozuk forge report --month {m}"
+            fix = f"mozuk forge report --push --month {m}"
     return Check("monthly report", not problems, "; ".join(problems) or f"{due} is on the remote", fix)
 
 
@@ -260,6 +274,105 @@ def _check_cloud(cfg, now):
     line = commits.warning(cfg)
     return Check("cloud fetch", not line, line or f"{e['date'][:10]}: fetched {e.get('fetched', 0)}, "
                  f"expired {e.get('failed', 0)}", fix, warn=True)
+
+
+def _check_f3(cfg, now):
+    """F3 error -> fix: on or off, and how many confirmed fixes are known. Informational unless on with none."""
+    from mozuk import errfix
+    on = errfix.config(cfg)["enabled"]
+    db = Path(cfg["data_dir"]) / "errfix" / "errfix.sqlite"
+    n = 0
+    if db.is_file():
+        import sqlite3
+        conn = sqlite3.connect(db)
+        try:
+            n = conn.execute("SELECT COUNT(*) FROM errfix").fetchone()[0]
+        except sqlite3.Error:
+            n = 0
+        finally:
+            conn.close()
+    return Check("F3 error->fix", True, f"{'on' if on else 'off'}, {n} known fixes",
+                 "mozuk errors mine; turn on with [f3] enabled = true", warn=on and n == 0)
+
+
+def _check_f7(cfg, now):
+    """F7 compaction handoff: on or off, and when this machine last caught a compact. Informational."""
+    from mozuk import compact
+    on = compact.config(cfg)["enabled"]
+    d = Path(cfg["data_dir"]) / "f7"
+    notes = sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime) if d.is_dir() else []
+    last = time.strftime("%Y-%m-%d", time.localtime(notes[-1].stat().st_mtime)) if notes else "none yet"
+    return Check("F7 compact handoff", True, f"{'on' if on else 'off'}, last compact caught: {last}",
+                 "turn on with [f7] enabled = true", warn=False)
+
+
+def _check_secrets(cfg, now):
+    """Secret pointers (0.3): counts only; sweeps expired pending entries; WARN when one waits over 10 days."""
+    from mozuk import secrets
+    if not secrets.config(cfg)["enabled"]:
+        return Check("secret pointers", None, "off ([secrets] enabled = true turns it on)", "")
+    from mozuk import markers
+    if markers.current_key() is None:
+        return Check("secret pointers", False, "on, but no marker key yet: nothing is captured until there is one",
+                     "mozuk migrate-markers --apply", warn=True)
+    try:
+        gone = secrets.sweep(cfg["data_dir"])
+    except Exception:  # noqa: BLE001
+        gone = 0
+    c = secrets.counts(cfg["data_dir"])
+    old = c["oldest_days"] > secrets.WARN_DAYS
+    detail = f"{c['pending']} pending, {c['kept']} kept" + (f", {gone} expired now" if gone else "") + \
+        (f", oldest waits {c['oldest_days']} days (deleted at 14)" if old else "")
+    return Check("secret pointers", not old, detail, "mozuk secrets review", warn=True)
+
+
+def _check_capture_layout(cfg, now):
+    """The capture extension's claude.ai layout check: broken means claude.ai replies are not being saved."""
+    from mozuk.capture import layout
+    rec = layout.read(cfg)
+    if rec is None:
+        return Check("capture layout", None, "no report yet (chat with the capture extension loaded)", "")
+    if rec["state"] == "ok":
+        return Check("capture layout", True, f"claude.ai replies are read ({rec['date']})", "")
+    return Check("capture layout", False,
+                 f"claude.ai changed its layout: replies are not saved (since {rec['date']})",
+                 f"save a claude.ai chat page, ask Claude to fix {rec['selector']} in "
+                 f"src/mozuk/capture/extension/{rec['file']}, then reload the extension in chrome://extensions",
+                 warn=True)
+
+
+def _check_capture_api(cfg, now):
+    """The capture extension's claude.ai message-list check: a fallback means saved messages carry the capture time and
+    page order, not claude.ai's own time and order (nothing is lost)."""
+    from mozuk.capture import layout
+    rec = layout.read_api(cfg)
+    if rec is None:
+        return Check("capture order", None, "no report yet (chat with the capture extension loaded)", "")
+    if rec["state"] == "ok":
+        return Check("capture order", True, f"claude.ai's own message order and times are used ({rec['date']})", "")
+    why = {"http": "claude.ai refused the request", "timeout": "claude.ai did not answer in time",
+           "shape": "claude.ai's answer looks different"}.get(rec.get("reason"), "unknown reason")
+    return Check("capture order", False,
+                 f"falling back to page order and capture time since {rec['date']}: {why}",
+                 "messages are still saved; check you are logged in to claude.ai, or the answer format changed "
+                 "(src/mozuk/capture/extension/capture.js), then reload the extension in chrome://extensions",
+                 warn=True)
+
+
+def _check_f5(cfg, now):
+    """F5 auto-recall: SKIP when off, WARN when on without a search index, OK with the last latency run's p95."""
+    from mozuk import recall
+    c = recall.config(cfg)
+    if not c["enabled"]:
+        return Check("auto-recall", None, "off; turn on with [f5] enabled = true", "")
+    if not recall.index_file(cfg["data_dir"]).is_file():
+        return Check("auto-recall", False, "on, but there is no search index: nothing can be recalled", "mozuk install",
+                     warn=True)
+    lat = recall.last_latency(cfg["data_dir"])
+    if not lat:
+        return Check("auto-recall", True, f"on ({c['mode']} mode), no latency run yet (scripts/f5_latency.py)", "")
+    return Check("auto-recall", True, f"on ({c['mode']} mode), p95 {lat['noop_p95']:.0f} ms no-op, "
+                 f"{lat['search_p95']:.0f} ms with a search ({lat['date']})", "")
 
 
 def _check_markers(cfg, now):
@@ -305,13 +418,29 @@ def _check_context_mode(cfg, now):
 
 CHECKS = (_check_python, _check_zstandard, _check_hook_command, _check_restic, _check_keyring,
           _check_cleanup, _check_archive, _check_backup, _check_disk, _check_report, _check_feedback, _check_cloud,
-          _check_markers, _check_context_mode, _check_embeddings)
+          _check_f3, _check_f5, _check_f7, _check_markers, _check_context_mode, _check_embeddings)
+
+
+CHECKS += (_check_secrets,)  # own line: keeps merges with other branches that edit CHECKS clean
+CHECKS += (_check_capture_layout,)  # own line, same reason
+CHECKS += (_check_capture_api,)  # own line, same reason
+CHECKS += (_check_scrub_rules,)  # own line, same reason
 
 
 def run_checks(cfg, *, now=None):
     """now is epoch seconds (tests fake it); defaults to time.time()."""
     now = time.time() if now is None else now
-    return [check(cfg, now) for check in CHECKS]
+    checks = [check(cfg, now) for check in CHECKS]
+    from mozuk import coverage  # F4 rows: present only with [f4] enabled, WARN at worst, never FAIL
+    checks += [Check(name, ok, detail, fix, warn=True) for name, ok, detail, fix in coverage.doctor_rows(cfg, now)]
+    raw = cfg.get("history", {}).get("note_files")
+    if raw:  # opt-in note indexing: a row only when it is configured
+        from mozuk.history import note_files
+        names, odd = note_files(raw)
+        checks.append(Check("note files", not odd, f"{len(names)} indexed: {', '.join(names)}" + (
+            f"; ignored: {len(odd)} entries that are not file names or are past 20" if odd else ""),
+            'note_files takes up to 20 file names, e.g. ["HANDOFF.md", "NOTES.md"]', warn=True))
+    return checks
 
 
 def main(cfg):

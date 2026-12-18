@@ -6,6 +6,7 @@ Own file <data_dir>/history/index.sqlite, so parse.py's schema rebuild never dro
 unchanged text is never embedded again. Search = FTS5 BM25 top 50 + brute-force vector top 50, fused with RRF.
 """
 import datetime
+import json
 import os
 import re
 import sqlite3
@@ -16,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from mozuk import history, history_expand
-from mozuk.forge.embed import EmbedError, cached
+from mozuk.forge.embed import DEFAULT_MODEL, EmbedError, cached
 from mozuk.forge.parse import _DECISION_RX
 from mozuk.forge.playbook import MAX_TERMS, rrf
 
@@ -31,6 +32,8 @@ CREATE INDEX IF NOT EXISTS chunk_doc ON chunk(doc_id, role, line);
 CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(text, project, content='', tokenize='unicode61');
 CREATE TABLE IF NOT EXISTS quote(id TEXT PRIMARY KEY, original TEXT);
 CREATE TABLE IF NOT EXISTS summary(key TEXT PRIMARY KEY, text TEXT, model TEXT, ts TEXT, secs REAL, tokens INTEGER);
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE INDEX IF NOT EXISTS chunk_path ON chunk(archive_path);  -- `generation` counts non-live rows from this index, not the table
 """
 # A chunk that repeats an older one (a quote, a pasted copy, a recall table) is linked to the oldest copy. Overlap is
 # measured on sampled 5-word shingles, so a quote with a few words around it still links and a restatement in fresh
@@ -54,7 +57,62 @@ def open_db(data_dir):
     conn.execute("PRAGMA journal_mode=WAL")  # the live Stop-hook append and a running sync() do not block each other
     conn.execute("PRAGMA busy_timeout=30000")
     conn.executescript(SCHEMA)
+    _adopt_embed_meta(conn)
     return conn
+
+
+class EmbedMismatch(RuntimeError):
+    """The embedder is not the one that made the stored vectors; mixing them would rank nonsense."""
+
+
+def model_of(emb):
+    """The model name of an embedder, looking through the cache wrapper; '' when it has none (a test double)."""
+    while emb is not None:
+        if isinstance(getattr(emb, "name", None), str):
+            return emb.name
+        emb = getattr(emb, "inner", None)
+    return ""
+
+
+def _adopt_embed_meta(conn):
+    """R3.3: an index with vectors and no meta was built before the meta existed, with the default model."""
+    if conn.execute("SELECT 1 FROM meta WHERE k='embed_model'").fetchone():
+        return
+    row = conn.execute("SELECT length(v) FROM vec LIMIT 1").fetchone()
+    if row:
+        with conn:
+            conn.executemany("INSERT OR REPLACE INTO meta VALUES(?,?)",
+                             [("embed_model", DEFAULT_MODEL), ("embed_dim", str(row[0] // 4))])
+
+
+def embed_conflict(conn, name, dim):
+    """'' when these vectors may join the stored ones, else the one-line refusal naming both and the fix."""
+    m = dict(conn.execute("SELECT k, v FROM meta").fetchall())
+    if "embed_model" not in m or not conn.execute("SELECT 1 FROM vec LIMIT 1").fetchone():
+        return ""  # nothing stored yet: the first vectors decide
+    have, size = m["embed_model"], int(m["embed_dim"])
+    if int(dim) == size and (not name or not have or have == "unknown" or name == have):
+        return ""
+    return (f"the index holds {have} vectors ({size} numbers) but the embedder is {name or 'unnamed'} ({dim}). "
+            "Fix: mozuk history index --rebuild-vectors, or set the model back")
+
+
+def record_embed(conn, name, dim):
+    conn.executemany("INSERT OR REPLACE INTO meta VALUES(?,?)",
+                     [("embed_model", name or "unknown"), ("embed_dim", str(int(dim)))])
+
+
+def rebuild_vectors(cfg):
+    """Forget every stored vector and the recorded model; the next sync embeds everything with the current model."""
+    conn = open_db(cfg["data_dir"])
+    try:
+        with conn:
+            conn.execute("DELETE FROM vec")
+            conn.execute("DELETE FROM meta WHERE k IN ('embed_model', 'embed_dim')")
+    finally:
+        conn.close()
+    for n in ("vec.json", "vec_ids.json", "vec.npy"):  # the on-disk matrix would still have the old shape
+        (cache_dir(cfg["data_dir"]) / n).unlink(missing_ok=True)
 
 
 def needs_embedding(conn):
@@ -90,7 +148,7 @@ def sync(cfg, embedder=None, min_free=None, free=None):
         gone = set(have) - {c.id for c in chunks}
         new_ids = {c.id for c in new}
         backfill = [c for c in chunks if c.id not in new_ids and c.id not in has_vec]  # indexed earlier without a vector
-        vecs = {}
+        vecs, name, dim = {}, "", 0
         todo = new + backfill
         if todo and not reason:
             # the embedder gets only texts it has not got in its cache; CachedEmbedder does that itself
@@ -101,9 +159,17 @@ def sync(cfg, embedder=None, min_free=None, free=None):
                 except (EmbedError, OSError, ConnectionError, RuntimeError):
                     reason = "Ollama unavailable"
                     break
+                if i == 0:
+                    name, dim = model_of(emb), np.asarray(arr).shape[-1]
+                    bad = embed_conflict(conn, name, dim)
+                    if bad:
+                        reason = bad
+                        break
                 vecs.update({c.id: arr[j] for j, c in enumerate(part)})
                 print(f"embedded {min(i + EMBED_BATCH, len(todo))}/{len(todo)}", file=sys.stderr, flush=True)
         with conn:
+            if vecs:
+                record_embed(conn, name, dim)
             for cid in gone | {c.id for c in new}:
                 row = conn.execute("SELECT rowid, text, project FROM chunk WHERE id=?", (cid,)).fetchone()
                 if row:
@@ -149,6 +215,8 @@ def sync(cfg, embedder=None, min_free=None, free=None):
         left = needs_embedding(conn)
     finally:
         conn.close()
+        if embedder is None:
+            close_embedder(emb)  # Windows cannot delete a folder with an open embed cache
     if left:
         print(f"{left} chunks are searchable by keyword only ({reason or 'not embedded yet'}); the next index run with "
               "Ollama up and enough free RAM embeds them", file=sys.stderr, flush=True)
@@ -273,10 +341,18 @@ def _matrix(conn, ids=None):
 _CACHE = {}
 
 
+def generation(conn):
+    """What the in-process caches depend on: the archive rows (live rows excluded) and the vectors. A live append (the
+    Stop hook, after every turn) changes the file but not this, so it no longer throws the caches away; a sync, a
+    delete or a new vector does change it."""
+    n, mx = conn.execute("SELECT COUNT(*), IFNULL(MAX(rowid), 0) FROM chunk WHERE archive_path IS NOT 'live'").fetchone()
+    return (int(n), int(mx)) + _table_key(conn, "vec")
+
+
 def _cached(conn, data_dir, key, build):
-    """In-process memo keyed on the index file's mtime and size: a sync makes it stale, a search never does."""
-    st = index_file(data_dir).stat()
-    full = (key, str(index_file(data_dir)), st.st_mtime_ns, st.st_size)
+    """In-process memo keyed on the index generation (see `generation`): a sync makes it stale, a search or a live
+    append never does."""
+    full = (key, str(index_file(data_dir)), generation(conn))
     if full not in _CACHE:
         for k in [k for k in _CACHE if k[:2] == full[:2]]:
             del _CACHE[k]
@@ -284,12 +360,72 @@ def _cached(conn, data_dir, key, build):
     return _CACHE[full]
 
 
+def cache_dir(data_dir):
+    return Path(data_dir) / "history" / "cache"
+
+
+def _table_key(conn, table):
+    n, mx = conn.execute(f"SELECT COUNT(*), IFNULL(MAX(rowid), 0) FROM {table}").fetchone()
+    return int(n), int(mx)
+
+
+def _write_atomic(path, write):
+    """Write to a temp file and swap it in. A reader holding the old file (Windows) only means: try next time."""
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    try:
+        write(tmp)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
+def _disk_matrix(conn, data_dir):
+    """(ids, normalised float32 matrix) of every vector, kept on disk between processes: a new process loads one
+    file instead of decoding every row. New rows are appended; a delete or replace rebuilds the file."""
+    d = cache_dir(data_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    key = _table_key(conn, "vec")
+    meta_p, ids_p, mat_p = d / "vec.json", d / "vec_ids.json", d / "vec.npy"
+    try:
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        ids = json.loads(ids_p.read_text(encoding="utf-8"))
+        m = np.load(mat_p) if ids else np.zeros((0, 0), dtype=np.float32)
+        if len(ids) != meta["n"] or (ids and m.shape[0] != len(ids)):
+            raise ValueError("cache files disagree")
+    except (OSError, ValueError, KeyError):
+        meta, ids, m = None, None, None
+    if meta and [meta["n"], meta["max"]] == list(key):
+        return ids, m
+    if meta and key[1] >= meta["max"]:
+        new = conn.execute("SELECT id, v FROM vec WHERE rowid > ? ORDER BY rowid", (meta["max"],)).fetchall()
+        if meta["n"] + len(new) == key[0] and not ({r["id"] for r in new} & set(ids)):  # only appends since last time
+            if new:
+                add = np.stack([np.frombuffer(r["v"], dtype=np.float32) for r in new])
+                add /= np.linalg.norm(add, axis=1, keepdims=True) + 1e-12
+                m = add if not ids else np.vstack([m, add])
+                ids = ids + [r["id"] for r in new]
+            _save_matrix(d, key, ids, m)
+            return ids, m
+    ids, m = _matrix(conn)
+    _save_matrix(d, key, ids, m)
+    return ids, m
+
+
+def _save_matrix(d, key, ids, m):
+    def npy(t):
+        with open(t, "wb") as f:  # closed before the swap: Windows will not replace an open file
+            np.save(f, np.ascontiguousarray(m, dtype=np.float32))
+    _write_atomic(d / "vec.npy", npy)
+    _write_atomic(d / "vec_ids.json", lambda t: t.write_text(json.dumps(ids), encoding="utf-8"))
+    _write_atomic(d / "vec.json", lambda t: t.write_text(json.dumps({"n": key[0], "max": key[1]}), encoding="utf-8"))
+
+
 def _subset(conn, data_dir, allowed):
-    """(ids, normalised matrix) of the allowed chunks, from one cached full matrix."""
-    ids, m = _cached(conn, data_dir, "mat", _matrix)
-    pos = _cached(conn, data_dir, "pos", lambda c: {cid: i for i, cid in enumerate(_cached(c, data_dir, "mat", _matrix)[0])})
+    """(ids of the allowed chunks, their row numbers in the full matrix, the full matrix)."""
+    ids, m = _cached(conn, data_dir, "mat", lambda c: _disk_matrix(c, data_dir))
+    pos = _cached(conn, data_dir, "pos", lambda c: {cid: i for i, cid in enumerate(ids)})
     keep = sorted(pos[i] for i in allowed if i in pos)
-    return [ids[i] for i in keep], m[keep]
+    return [ids[i] for i in keep], keep, m
 
 
 def _filter_sql(source, project, since, until, lang):
@@ -479,14 +615,39 @@ def _has_decision(text):
     return any(rx.search(t) for rx in _DECISION_RX)
 
 
-def _decayed(conn, today):
+def _decision_chunk_ids(conn, data_dir):
+    """Ids of assistant chunks that hold a decision phrase, kept on disk and grown with new rows only: the regexes
+    run once per chunk, not once per process."""
+    d = cache_dir(data_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "decision_ids.json"
+    try:
+        st = json.loads(p.read_text(encoding="utf-8"))
+        have, last = set(st["ids"]), int(st["max"])
+    except (OSError, ValueError, KeyError):
+        have, last = set(), 0
+    rows = conn.execute("SELECT rowid, id, text FROM chunk WHERE role='assistant' AND rowid > ?", (last,)).fetchall()
+    if rows or not p.is_file():
+        have |= {r["id"] for r in rows if _has_decision(r["text"])}
+        last = max([last] + [r["rowid"] for r in rows])
+        _write_atomic(p, lambda t: t.write_text(json.dumps({"max": last, "ids": sorted(have)}), encoding="utf-8"))
+    return have  # ids of rows deleted since stay in the set: harmless, the decay query never returns them
+
+
+def _decayed(conn, today, data_dir=None):
     """Ids hidden from the default view (P9): assistant chunks older than DECAY_DAYS, except the last reply of
     a document and any chunk that holds a decision phrase. Nothing is deleted."""
     cutoff = (today - datetime.timedelta(days=DECAY_DAYS)).isoformat()
-    rows = conn.execute("SELECT c.id, c.text FROM chunk c JOIN (SELECT doc_id, MAX(line) ml FROM chunk "
+    if data_dir is None:
+        rows = conn.execute("SELECT c.id, c.text FROM chunk c JOIN (SELECT doc_id, MAX(line) ml FROM chunk "
+                            "WHERE role='assistant' GROUP BY doc_id) m ON m.doc_id=c.doc_id "
+                            "WHERE c.role='assistant' AND substr(c.ts,1,10)<? AND c.line<m.ml", (cutoff,))
+        return {r["id"] for r in rows if not _has_decision(r["text"])}
+    keep = _decision_chunk_ids(conn, data_dir)
+    rows = conn.execute("SELECT c.id FROM chunk c JOIN (SELECT doc_id, MAX(line) ml FROM chunk "
                         "WHERE role='assistant' GROUP BY doc_id) m ON m.doc_id=c.doc_id "
                         "WHERE c.role='assistant' AND substr(c.ts,1,10)<? AND c.line<m.ml", (cutoff,))
-    return {r["id"] for r in rows if not _has_decision(r["text"])}
+    return {r["id"] for r in rows} - keep
 
 
 # "the last thing we changed", "latest", "последната": the asker wants the newest of the good candidates, so the best
@@ -521,6 +682,18 @@ def _best_line(conn, cid, terms, sims, allowed, cache=None):
     return best if kw[best] >= kw.get(cid, 0) + RERANK_MARGIN else cid
 
 
+def close_embedder(e):
+    """Close the embed cache an embedder holds open, if any. Safe on None and on fakes."""
+    c = getattr(e, "cache", None)
+    try:
+        if c is not None and hasattr(c, "close"):
+            c.close()
+        elif c is not None and getattr(c, "conn", None) is not None:
+            c.conn.close()
+    except Exception:  # noqa: BLE001 - closing never breaks a search
+        pass
+
+
 def _search_embedder(cfg):
     """The configured embedder, set to keep bge-m3 loaded for [history] keep_alive (default 10m) after a search.
     Only history search does this: indexing and other embed callers keep Ollama's own setting."""
@@ -528,6 +701,9 @@ def _search_embedder(cfg):
     inner = getattr(e, "inner", e)
     if hasattr(inner, "query_keep_alive"):
         inner.query_keep_alive = cfg.get("history", {}).get("keep_alive", "10m")
+    if hasattr(inner, "digest_ttl"):
+        from mozuk.forge.embed import DIGEST_TTL
+        inner.digest_ttl = DIGEST_TTL  # queries only: no /api/tags round trip on every search
     return e
 
 
@@ -540,7 +716,31 @@ def warm(cfg, today=None):
     try:
         _subset(conn, cfg["data_dir"], set())
         day = today or datetime.date.today()
-        _cached(conn, cfg["data_dir"], ("decay", day), lambda c: _decayed(c, day))
+        _cached(conn, cfg["data_dir"], ("decay", day), lambda c: _decayed(c, day, cfg["data_dir"]))
+    finally:
+        conn.close()
+
+
+def warm_all(cfg, today=None):
+    """warm() plus the two caches a search builds next: the Cyrillic vocabulary and the quote links."""
+    warm(cfg, today)
+    if not index_file(cfg["data_dir"]).is_file():
+        return
+    conn = open_db(cfg["data_dir"])
+    try:
+        _cached(conn, cfg["data_dir"], "vocab", _vocab)
+        _cached(conn, cfg["data_dir"], "quote", _quote_map)
+    finally:
+        conn.close()
+
+
+def generation_of(cfg):
+    """The index generation, or None without an index (used by the server to notice a sync)."""
+    if not index_file(cfg["data_dir"]).is_file():
+        return None
+    conn = open_db(cfg["data_dir"])
+    try:
+        return generation(conn)
     finally:
         conn.close()
 
@@ -555,7 +755,7 @@ def search(cfg, query, k=6, source=None, project=None, since=None, until=None, l
         allowed = {r["id"] for r in conn.execute(f"SELECT c.id FROM chunk c WHERE 1=1{f_sql}", f_args)}
         if not include_old:
             day = today or datetime.date.today()
-            allowed -= _cached(conn, cfg["data_dir"], ("decay", day), lambda c: _decayed(c, day))
+            allowed -= _cached(conn, cfg["data_dir"], ("decay", day), lambda c: _decayed(c, day, cfg["data_dir"]))
         own = own_docs(conn) if skip is None else set(skip)  # the caller's own session never comes back
         if own:
             allowed -= {r[0] for r in conn.execute(f"SELECT id FROM chunk WHERE doc_id IN ({','.join('?' * len(own))})",
@@ -579,13 +779,22 @@ def search(cfg, query, k=6, source=None, project=None, since=None, until=None, l
             if mode == "keyword":
                 raise ConnectionError("keyword mode")  # skip the model; the note is dropped below
             e = emb or _search_embedder(cfg)
-            qv = e.embed_query(query)
-            ids, m = _subset(conn, cfg["data_dir"], allowed)
+            try:
+                qv = e.embed_query(query)
+            finally:
+                if emb is None:
+                    close_embedder(e)
+            bad = embed_conflict(conn, model_of(e), len(qv))
+            if bad:
+                raise EmbedMismatch(bad)
+            ids, keep, full = _subset(conn, cfg["data_dir"], allowed)
             if ids:
-                sims = m @ (np.asarray(qv, dtype=np.float32) / (np.linalg.norm(qv) + 1e-12))
+                sims = (full @ (np.asarray(qv, dtype=np.float32) / (np.linalg.norm(qv) + 1e-12)))[keep]
                 order = sorted(range(len(ids)), key=lambda i: (-sims[i], ids[i]))[:TOP]
                 vec_ids = [ids[i] for i in order]
                 sim_of = {cid: float(x) for cid, x in zip(ids, sims)}
+        except EmbedMismatch as ex:
+            note = f"{ex}. Keyword results only."
         except (EmbedError, OSError, ConnectionError, RuntimeError) as ex:
             note = "" if mode == "keyword" else f"embedder unavailable ({type(ex).__name__}): keyword results only"
         scores = {}
@@ -621,6 +830,8 @@ def search(cfg, query, k=6, source=None, project=None, since=None, until=None, l
             hits.append(hit)
             if len(hits) >= k:
                 break
+        # a note is model-written: it never ranks above a chat chunk or a decision (specs/note-index.md N5b)
+        hits = [h for h in hits if h["role"] != "note"] + [h for h in hits if h["role"] == "note"]
         return hits, note
     finally:
         conn.close()
@@ -770,6 +981,8 @@ def run_cli(cfg, args):
         bench(cfg)
         return 0
     if args.history_cmd == "index":
+        if getattr(args, "rebuild_vectors", False):
+            rebuild_vectors(cfg)
         r = sync(cfg, min_free=None if getattr(args, "ignore_ram", False) else ram.INDEX_FLOOR)
         print(f"chunks={r['chunks']} added={r['added']} removed={r['removed']} embedded={r['embedded']} "
               f"keyword_only={r['needs_embedding']} seconds={time.time() - t:.0f}")
@@ -946,7 +1159,8 @@ def decision_hits(cfg, query, k=6, project=None, mode="hybrid", emb=None, skip=N
     need = max(1, len(keys) - len(keys) // 3)  # 2 words need both, 3 need 2, 4 need 3; a phrase needs itself
     named = [h for h in pool.values() if sum(_names(h["text"], t) for t in keys) >= need]
     cand, judged = named or list(pool.values()), _judged(cfg)
-    tier = {h["id"]: 0 if (h["doc_id"], h["line"]) in judged[0] else 1 if _states(h, keys, judged) else 2 for h in cand}
+    tier = {h["id"]: 0 if h["role"] != "note" and (h["doc_id"], h["line"]) in judged[0]
+            else 1 if _states(h, keys, judged) else 2 for h in cand}
     anchors = [h for h in cand if tier[h["id"]] < 2 and h["source"] != "commit"]
     cand = [h for h in cand if h["source"] != "commit" or _commit_linked(h, anchors)]
     newest = lambda h: (h["ts"], h["line"], h["id"])  # noqa: E731
@@ -961,12 +1175,33 @@ def decision_hits(cfg, query, k=6, project=None, mode="hybrid", emb=None, skip=N
         h["tier"] = tier[h["id"]]  # 0 judged real, 1 states a stance, 2 plain mention
         h["stance"] = stance(h["text"], terms) if tier[h["id"]] < 2 else ""
     flag = ""
-    dated = sorted((h for h in hits if h["stance"]), key=newest, reverse=True)  # the flag compares by date, not tier
+    dated = sorted((h for h in hits if h["stance"] and h["role"] != "note"), key=newest, reverse=True)  # by date
     if dated and any(h["stance"] != dated[0]["stance"] for h in dated[1:]):
         old = next(h for h in dated[1:] if h["stance"] != dated[0]["stance"])
         flag = (f"CONTRADICTION: newest says {dated[0]['stance'].upper()} ({dated[0]['ts'][:10]}, id={dated[0]['id']}), "
-                f"older says {old['stance'].upper()} ({old['ts'][:10]}, id={old['id']}). The newer one likely wins.")
+                f"older says {old['stance'].upper()} ({old['ts'][:10]}, id={old['id']}). Newer; check it covers the same scope.")
+    conflict = note_conflict(hits, newest)
+    flag = "\n".join(x for x in (flag, conflict) if x)
     return hits, note, flag
+
+
+def note_conflict(hits, newest):
+    """N5b: a note and a chat line or decision disagree. Both are named with dates and ids, no winner is picked; only a
+    decision the user confirmed (tier 0) is said to come first."""
+    notes = [h for h in hits if h["role"] == "note" and h["stance"]]
+    other = [h for h in hits if h["role"] != "note" and h["stance"]]
+    pair = next(((n, o) for n in sorted(notes, key=newest, reverse=True) for o in sorted(other, key=newest, reverse=True)
+                 if n["stance"] != o["stance"]), None)
+    if not pair:
+        return ""
+    n, o = pair
+    kind = "decision" if o.get("tier") == 0 else "chat"
+    line = (f"NOTE CONFLICT: note ({n['ts'][:10]}, id={n['id']}) says {n['stance'].upper()}, {kind} ({o['ts'][:10]}, "
+            f"id={o['id']}) says {o['stance'].upper()}. Not resolved: check both.")
+    confirmed = next((h for h in hits if h.get("tier") == 0), None)
+    if confirmed:
+        line += f" A decision you confirmed ({confirmed['ts'][:10]}, id={confirmed['id']}) is listed first."
+    return line
 
 
 def _commit_linked(c, anchors):
@@ -1012,13 +1247,14 @@ def format_decisions(hits, note, flag, query, budget=HIT_TOKENS):
         again = sorted(set(first["reconfirmed"]))
         out.append(f"DECISION: {first['stance'].upper()}, decided {first['ts'][:10]} (id={first['id']})"
                    + (f", reconfirmed {', '.join(again)}" if again else "")
-                   + ". The decision date is the first statement; later ones only restate it.")
+                   + ". The decision date is the first statement; later ones only restate it."
+                   + ("" if first.get("tier", 1) == 0 else " unconfirmed: no y from the user on this one."))
     out.append("decision search: newest first, old replies included")
     used = sum(_tokens(x) for x in out)
     for h in hits[:MAX_HITS]:
         tag = f"{h['stance'] or '-'}{' ' + h['dstate'] if h.get('dstate') else ''}"
         head = (f"{h['ts'][:10]} [{tag}] {h['source']} {h['project']} {h['archive_path']}:{h['line']} "
-                f"{h['role']} id={h['id']}")
+                f"{h['role']} id={h['id']}{'' if h.get('tier', 1) == 0 else ' unconfirmed'}")
         block = f"{head}\n  {around(h['text'], terms, max(80, min(400, (budget - used) * 4 - len(head) - 8)))}"
         if used + _tokens(block) > budget:
             break

@@ -17,3 +17,6 @@ eval/results/2026-12-04-smoke.md
 
 # local eval run logs, never committed or exported
 /evals/
+
+# F2 mined set: real prompts, laptop only
+eval/f2/private/

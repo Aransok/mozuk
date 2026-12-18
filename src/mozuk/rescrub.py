@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """mozuk archive --rescrub: apply today's rules to what is already archived. Dry run unless apply=True."""
+import hashlib
+import json
 import os
 import re
 import sys
@@ -12,6 +14,28 @@ from mozuk.archive import BINARY_SUFFIXES, Scrubber, _decode, _hook, _recover, c
 from mozuk.hook import _take_lock, lock_path
 from mozuk.index_db import open_index
 from mozuk.scrub import scrub_text
+
+STAMP = "scrub-rules.json"  # in archive/: the hash of the scrub rules the whole archive was last scrubbed with
+
+
+def rules_hash():
+    from importlib.resources import files
+    return hashlib.sha256(files("mozuk.scrub").joinpath("rules.toml").read_bytes()).hexdigest()[:16]
+
+
+def stamp(data_dir):
+    root = Path(data_dir) / "archive"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / STAMP).write_text(json.dumps({"rules": rules_hash()}), encoding="utf-8")
+
+
+def stamped(data_dir):
+    """The rules hash the archive was last fully scrubbed with, or None when there is no record."""
+    try:
+        return json.loads((Path(data_dir) / "archive" / STAMP).read_text("utf-8")).get("rules")
+    except (OSError, ValueError, AttributeError):
+        return None
+
 
 _SUFFIX = re.compile(r"(\.v\d+)?\.zst$")
 _NOTE = b'{"mozuk": "binary", '
@@ -129,6 +153,8 @@ def run(data_dir, apply=False, level=3, progress=_say, every=EVERY, only_unsafe=
                 _hook("rescrub_before_replace")
                 os.replace(tmp, p)
         rep["secrets"] = dict(scrubber.counts)
+        if apply and not only_unsafe and not rep["unreadable"]:
+            stamp(data_dir)  # every file now follows today's rules
     finally:
         conn.close()
         if apply:

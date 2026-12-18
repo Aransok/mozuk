@@ -33,6 +33,10 @@ def prefixes_for(name, mode="retrieval"):
     return GEMMA_PREFIXES[mode] if name.startswith("embeddinggemma") else ("", "")
 
 
+DIGEST_TTL = 600  # seconds; a re-pulled model is noticed within 10 minutes
+_DIGESTS = {}  # (url, model) -> (digest, when): per process
+
+
 class EmbedError(RuntimeError):
     pass
 
@@ -55,7 +59,8 @@ def register(name, factory):
 
 
 def get_embedder(cfg):
-    name = cfg.get("embedder", DEFAULT_MODEL)
+    from mozuk import models
+    name = models.resolve(cfg, "embed")["model"]  # [models] embed, else `embedder`, else DEFAULT_MODEL
     if name not in _REGISTRY:
         raise EmbedError(f"unknown embedder {name!r}; known: {', '.join(sorted(_REGISTRY))}. Set `embedder` in config.toml")
     return _REGISTRY[name](cfg)
@@ -79,6 +84,7 @@ class OllamaEmbedder:
         self.name, self.url, self.retries, self.timeout = name, url.rstrip("/"), retries, timeout
         self.doc_prefix, self.query_prefix = prefixes_for(name, prefix)
         self._digest = None
+        self.digest_ttl = 0  # search sets DIGEST_TTL; indexing always asks Ollama, so a re-pulled model is seen at once
         self._dim = None
         self.query_keep_alive = None  # e.g. "10m": sent with query embeds only; None leaves Ollama's own setting
         self.doc_keep_alive = None  # same for doc embeds; 0 unloads the model after each request (the live queue)
@@ -102,11 +108,20 @@ class OllamaEmbedder:
 
     @property
     def digest(self):
+        """The model's digest, which keys the embed cache. Asked from Ollama (/api/tags, ~200 ms on Windows). With
+        digest_ttl set (search only), a digest seen in this process within that many seconds is reused: a search makes
+        a new embedder each time, and the F5 hook has 300 ms."""
         if self._digest is None:
+            key = (self.url, self.name)
+            hit = _DIGESTS.get(key)
+            if hit and self.digest_ttl and time.monotonic() - hit[1] < self.digest_ttl:
+                self._digest = hit[0]
+                return self._digest
             want = {self.name, self.name + ":latest"}
             for m in self._call("/api/tags").get("models", []):
                 if m.get("name") in want or m.get("model") in want:
                     self._digest = m["digest"]
+                    _DIGESTS[key] = (self._digest, time.monotonic())
                     break
             else:
                 raise EmbedError(f"model {self.name!r} not found in Ollama. Fix: ollama pull {self.name}")

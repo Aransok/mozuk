@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mozuk capture</title>
+<style>
+  body { width: 260px; margin: 0; padding: 12px 14px; font: 13px/1.45 system-ui, sans-serif; color: #1d1d1b; background: #faf9f6; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  p { margin: 4px 0; }
+  .muted { color: #6b6a65; font-size: 12px; }
+  .ok { color: #1f7a4d; } .bad { color: #9a3b1f; }
+  button { display: block; width: 100%; margin-top: 8px; padding: 7px 8px; border: 1px solid #c9c6bc; border-radius: 6px; background: #fff; font: inherit; cursor: pointer; }
+  button:hover { background: #f1efe8; }
+  button:disabled { opacity: .5; cursor: default; }
+  #forget { border-color: #d9a48f; color: #9a3b1f; }
+</style>
+</head>
+<body>
+  <h1>Mozuk capture</h1>
+  <p id="host" class="muted">Checking the Mozuk host...</p>
+  <p id="layout" class="bad" hidden></p>
+  <p id="chat" class="muted"></p>
+  <button id="pause" type="button">Pause</button>
+  <button id="forget" type="button" disabled>Don't save this chat</button>
+  <p id="note" class="muted"></p>
+  <script src="selectors.js"></script>
+  <script src="parser.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -21,7 +21,7 @@ from mozuk.delegation import SPAWN_TOOLS
 from mozuk.index_db import index_path
 from mozuk.paths import canon
 
-PARSER_VERSION = 6
+PARSER_VERSION = 7  # 7: short replies kept in ack_line (Forge G praise moments)
 SCHEMA_VERSION = 2  # table layout; a different value drops and rebuilds the derived tables
 
 # Correction phrases. Plain strings, matched word-bounded in the first 120 chars of the message.
@@ -109,6 +109,8 @@ CREATE TABLE IF NOT EXISTS correction(
     lang TEXT, phrase TEXT, prev_assistant_line INTEGER);
 CREATE TABLE IF NOT EXISTS outcome_signal(
     id INTEGER PRIMARY KEY, session_id TEXT, archive_path TEXT, line INTEGER, kind TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS ack_line(
+    id INTEGER PRIMARY KEY, session_id TEXT, archive_path TEXT, line INTEGER, ts TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS decision(
     id INTEGER PRIMARY KEY, session_id TEXT, archive_path TEXT, line INTEGER, speaker TEXT,
     confidence TEXT, text TEXT);
@@ -278,6 +280,7 @@ class _Ev:
     """Per-file evidence for outcome signals, decisions and delegations."""
     signals: dict = field(default_factory=dict)    # kind -> (line, detail)
     decisions: list = field(default_factory=list)
+    acks: list = field(default_factory=list)       # (line, ts, text) of short replies; not requests, not scored
     spawns: list = field(default_factory=list)     # (line, tool_use_id, agent_type, prompt)
     searches: list = field(default_factory=list)   # (line, token set)
     asst_lines: list = field(default_factory=list)
@@ -336,7 +339,10 @@ def _parse_file(lines, patterns, unknown):
             if text is None:
                 continue
             text, wrapped = unwrap(text)
-            if not text or is_ack(text):
+            if not text:
+                continue
+            if is_ack(text):
+                ev.acks.append((n, ts, text[:80]))
                 continue
             head = text.lower()[:120]
             hit = next((p for p, rx in patterns if rx.search(head)), None)
@@ -565,6 +571,8 @@ def parse_archive(data_dir, *, phrases=None, parser_version=PARSER_VERSION, out_
                                      "prev_assistant_line) VALUES(?,?,?,?,?,?,?,?)", [(sid, apath, *c) for c in cors])
                     conn.executemany("INSERT INTO outcome_signal(session_id,archive_path,line,kind,detail)"
                                      " VALUES(?,?,?,?,?)", [(sid, apath, ln, k, d) for k, (ln, d) in ev.signals.items()])
+                    conn.executemany("INSERT INTO ack_line(session_id,archive_path,line,ts,text) VALUES(?,?,?,?,?)",
+                                     [(sid, apath, *a) for a in ev.acks])
                     conn.executemany("INSERT INTO decision(session_id,archive_path,line,speaker,confidence,text)"
                                      " VALUES(?,?,?,?,?,?)", [(sid, apath, *d) for d in ev.decisions])
                     conn.executemany("INSERT INTO delegation(session_id,archive_path,line,tool_use_id,agent_type,model,"
@@ -625,5 +633,5 @@ def _mark(conn, apath, h, status, reason, parser_version, sig):
 
 
 def _delete(conn, apath):
-    for t in ("session", "request", "correction", "outcome_signal", "decision", "delegation"):
+    for t in ("session", "request", "correction", "outcome_signal", "decision", "delegation", "ack_line"):
         conn.execute(f"DELETE FROM {t} WHERE archive_path=?", (apath,))

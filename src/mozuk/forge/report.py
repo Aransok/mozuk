@@ -22,7 +22,7 @@ from mozuk.forge.parse import brain_path
 
 BUILTIN_AGENTS = ("general-purpose", "Explore", "Plan", "statusline-setup", "claude-code-guide")
 SIGNALS = ("commit", "tests_passed", "rollback", "error_loop", "clean_finish", "abandoned")
-DEFAULT_LAB_REMOTE = "Aransok/mozuk-lab"
+DEFAULT_LAB_REMOTE = ""  # no default: a remote is something you configure (lab_remote in config.toml)
 TOP_PROJECTS = 10
 ALLOWED_DIRS = ("reports/monthly", "feedback")
 _USED = ("as_is", "redone", "corrected")
@@ -358,7 +358,8 @@ def scan(text, words=(), ids=()):
 
 def build_report(data_dir, month, cfg=None):
     """Return (text, reasons). reasons is non-empty when the deny-list matches; callers must not write then."""
-    from mozuk.forge.embed import DEFAULT_MODEL, EmbedError
+    from mozuk import models
+    from mozuk.forge.embed import EmbedError
     from mozuk.forge.ruleeffect import lines, load_watch, measure
     judge = {"judge": judge_state({"data_dir": data_dir, **cfg})} if cfg is not None else {}  # no cfg: no judge line (state needs the config)
     said = []  # F38: the word only, for the newest feedback month up to the report month; never the notes
@@ -388,7 +389,7 @@ def build_report(data_dir, month, cfg=None):
         scripted = [r for r in rows if r["session_id"] in auto]
         rows = [r for r in rows if r["session_id"] not in auto]
         routers, default = S.settings(cfg)
-        text = render(month, cur, prev, {"embedder": cfg.get("embedder", DEFAULT_MODEL), "parser": pv[0] if pv else "-", **judge},
+        text = render(month, cur, prev, {"embedder": models.resolve(cfg, "embed")["model"], "parser": pv[0] if pv else "-", **judge},
                       lines(effect), usage_section(month, rows, hit_days, cfg) + automation_line(conn, month, scripted, cfg),
                       S.section(month, rows, U.load_model_cmds(conn), routers, default, cfg),
                       skill_lines(conn, data_dir, month), said, annoyance_lines(conn, data_dir, month), check,
@@ -427,7 +428,7 @@ def _tail(url):
 
 def remote_ok(repo, lab_remote=DEFAULT_LAB_REMOTE):
     r = _git(repo, "remote", "get-url", "origin")
-    return r.returncode == 0 and _tail(r.stdout) == lab_remote.lower()
+    return bool(lab_remote) and r.returncode == 0 and _tail(r.stdout) == lab_remote.lower()
 
 
 def push_report(repo, path, month, lab_remote=DEFAULT_LAB_REMOTE, dry_run=False):

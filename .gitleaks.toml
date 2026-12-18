@@ -1,0 +1,8 @@
+# One narrow exception: the Chrome extension "key" field is a public RSA key that pins the extension ID.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "public key in the capture extension manifest"
+targetRules = ["generic-api-key"]
+paths = ['''(^|[\\/])src[\\/]mozuk[\\/]capture[\\/]extension[\\/]manifest\.json$''']

@@ -26,8 +26,12 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
-    """Hard floor: the full suite reloads bge-m3, so it refuses below 3 GB free RAM unless --ignore-ram is passed."""
+    """Hard floor: the full suite reloads bge-m3, so it refuses below 3 GB free RAM unless --ignore-ram is passed.
+    Also, before any test module imports mozuk: modules that read the config at import (mcp_server registers optional
+    tools from it) must never see the developer's real config (found on Doan's laptop 16 Dec, with [assets] on)."""
     import os
+    import tempfile
+    os.environ["MOZUK_CONFIG"] = os.path.join(tempfile.gettempdir(), "mozuk-tests-no-config.toml")
     # run from a git hook, GIT_DIR points at the real repo and the tests' own temp repos would write into it
     for name in [n for n in os.environ if n.startswith("GIT_")]:
         del os.environ[name]
@@ -37,6 +41,23 @@ def pytest_configure(config):
         pytest.exit(msg, returncode=2)
 
 
+_CLOCK = ("time.monotonic() -", "time.perf_counter() -", "time.time() -")
+
+
+def pytest_collection_modifyitems(config, items):
+    """A test that asserts on elapsed time gets the `timing` mark: run the suite in parallel with `-m "not timing"`,
+    then the timing tests alone, so a busy CPU never fails a budget it would meet on a quiet one."""
+    import inspect
+    for item in items:
+        fn = getattr(item, "function", None)
+        try:
+            src = inspect.getsource(fn) if fn else ""
+        except (OSError, TypeError):
+            src = ""
+        if any(c in src for c in _CLOCK):
+            item.add_marker(pytest.mark.timing)
+
+
 @pytest.fixture(autouse=True)
 def no_real_lab_repo(monkeypatch, tmp_path_factory):
     """Tests never read, pull or check this checkout as the lab repo; they configure lab_repo themselves."""
@@ -44,10 +65,25 @@ def no_real_lab_repo(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_real_config(monkeypatch, tmp_path_factory):
+    """Tests never read ~/.mozuk/config.toml: with [secrets] on there, archive tests wrote fake secrets into the real
+    OS keyring. A test that needs a config sets MOZUK_CONFIG itself."""
+    monkeypatch.setenv("MOZUK_CONFIG", str(tmp_path_factory.getbasetemp() / "no-config.toml"))
+
+
+@pytest.fixture(autouse=True)
 def fixed_calling_session(monkeypatch):
     """History search skips the caller's own session; a fixed id that matches no fixture keeps tests from depending
     on the session they run in or on the clock (the unknown-session fallback looks at the last 30 minutes)."""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "test-session")
+
+
+@pytest.fixture(autouse=True)
+def no_ollama_in_asset_tests(request, monkeypatch):
+    """The asset vault tests never reach a real Ollama: a closed port makes the configured embedder fail at once, so
+    keyword-only search is what they test unless a test passes its own fake embedder."""
+    if request.module.__name__.startswith("test_assets"):
+        monkeypatch.setattr(embed, "DEFAULT_URL", "http://127.0.0.1:9")
 
 
 PROJ = "C--work-demo"

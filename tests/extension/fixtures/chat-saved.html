@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- Synthetic claude.ai chat page for the capture extension tests. Made-up text only, never a real chat. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zebra garden planner - Claude</title>
+<style>.font-claude-response { color: #222; }</style>
+<script>window.__fake = "<div data-testid=\"user-message\">not a message</div>";</script>
+</head>
+<body>
+<nav aria-label="Sidebar">
+  <a href="/chat/11111111-2222-4333-8444-555555555555">Another zebra chat</a>
+  <a href="/chat/66666666-7777-4888-9999-000000000000">Quokka recipes</a>
+</nav>
+<header>
+  <button data-testid="chat-title-button"><div class="truncate">Zebra garden planner</div></button>
+</header>
+<main>
+  <div class="flex-1">
+    <div data-test-render-count="1">
+      <div class="group relative">
+        <div data-testid="user-message" class="font-user-message">
+          <p class="whitespace-pre-wrap">How many zebra plants fit in a 3 x 4 metre bed?</p>
+          <p class="whitespace-pre-wrap">Spacing is 50&nbsp;cm &amp; rows run north &lt;-&gt; south.</p>
+        </div>
+        <time datetime="2026-11-30T09:15:00Z">Nov 30</time>
+      </div>
+    </div>
+    <div data-test-render-count="1">
+      <div data-is-streaming="false" class="group relative">
+        <div class="font-claude-response">
+          <p>With 50 cm spacing you get <strong>6 by 8</strong> positions:</p>
+          <ul>
+            <li>6 rows across the 3 m side</li>
+            <li>8 plants per row along the 4 m side</li>
+          </ul>
+          <pre><code>rows = 300 // 50
+per_row = 400 // 50
+print(rows * per_row)  # 48</code></pre>
+          <p>So 48 zebra plants in total.</p>
+        </div>
+        <div aria-hidden="true">Claude can make mistakes.</div>
+        <button aria-label="Copy">Copy</button>
+        <button aria-label="Retry">Retry</button>
+      </div>
+    </div>
+    <div data-test-render-count="1">
+      <div class="group relative">
+        <div data-testid="user-message" class="font-user-message">
+          <p class="whitespace-pre-wrap">And with 40 cm?</p>
+        </div>
+      </div>
+    </div>
+    <div data-test-render-count="1">
+      <div data-is-streaming="false" class="group relative">
+        <div class="font-claude-response">
+          <p>At 40 cm: 7 rows of 10, so 70 plants.<br>Leave a path if you need to reach the middle.</p>
+        </div>
+        <button aria-label="Copy">Copy</button>
+      </div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

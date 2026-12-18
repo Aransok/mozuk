@@ -10,7 +10,7 @@ _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augu
            "November", "December")
 
 
-def task_xml(repo, python=sys.executable, today=None):
+def task_xml(repo, python=sys.executable, today=None, push=False):
     """Day 1 of every month at 09:00, run at the next logon when missed. The action is report-and-push only."""
     t = today or date.today()
     y, m = (t.year + 1, 1) if t.month == 12 else (t.year, t.month + 1)
@@ -18,7 +18,7 @@ def task_xml(repo, python=sys.executable, today=None):
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Mozuk: write and push the numbers-only monthly report.</Description>
+    <Description>Mozuk: write the numbers-only monthly report (pushed only if a lab_remote is configured).</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
@@ -47,7 +47,7 @@ def task_xml(repo, python=sys.executable, today=None):
   <Actions Context="Author">
     <Exec>
       <Command>{escape(str(python))}</Command>
-      <Arguments>-m mozuk forge report</Arguments>
+      <Arguments>-m mozuk forge report{" --push" if push else ""}</Arguments>
       <WorkingDirectory>{escape(str(repo))}</WorkingDirectory>
     </Exec>
   </Actions>
@@ -57,7 +57,7 @@ def task_xml(repo, python=sys.executable, today=None):
 
 def run_task(cfg, out=print):
     from mozuk.forge.feedback import lab_repo
-    xml = task_xml(lab_repo(cfg))
+    xml = task_xml(lab_repo(cfg), push=bool(cfg.get("lab_remote")))
     p = Path(cfg["data_dir"]) / "forge" / f"{TASK_NAME}.xml"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(xml, encoding="utf-16")  # schtasks wants UTF-16 with a BOM

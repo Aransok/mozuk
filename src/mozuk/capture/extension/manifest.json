@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Mozuk capture",
+  "version": "0.1.0",
+  "description": "Saves the claude.ai chats you open to your local Mozuk archive through native messaging. Nothing leaves your machine.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsqHQ9KIXgh6plc8uzK+UcYPFGwk/ZrosdCz3hBngX01F3v+BSeOrml6ouueu0F+y7fiumuj2RdC+lvbCszq+1GMjTQHIlhjC4z5n7Nq50Qgrihl++xLIsUPVAhSG4Ac4y5oJfJiuruveHhzoYuroN4n1uCQLO4e2QOEUQubserYeiR4VUbCcWaKnkPScm/+9+MlOJnTKid0gDTx79o6/4+o6wkJB+rgS+y+tUzFHDyWnTpEEdp4WKs2iSWNfiiDB3D1ccJ1qPaySMYgPsxa7Yrl8yeBUmoVUCaJbCwxjrItFOmiepz5Xz1LGseCvKSM+qfP8c5wzkflio5jxHpjjZQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Mozuk capture",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://claude.ai/chat/*",
+        "https://claude.ai/code/*"
+      ],
+      "js": [
+        "selectors.js",
+        "parser.js",
+        "capture.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

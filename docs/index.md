@@ -1,7 +1,8 @@
 ---
 template: home.html
 title: Mozuk
-description: Claude Code forgets. Mozuk remembers. Local memory for Claude Code, fully local and open source.
+seo_title: "Mozuk: local Claude Code memory, offline and open source"
+description: "Claude Code memory that runs locally: search past sessions, decisions and fixes offline. Open source, no cloud, no account."
 hide:
   - navigation
   - toc

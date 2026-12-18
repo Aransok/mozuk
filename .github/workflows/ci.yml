@@ -54,7 +54,8 @@ jobs:
       - if: runner.os != 'Linux'
         run: python -m playwright install chromium
         timeout-minutes: 8
-      - run: python -m pytest -m "not needs_ollama and not needs_gpu and not needs_network"
+      - run: python -m pytest -n auto -m "not timing and not needs_ollama and not needs_gpu and not needs_network"
+      - run: python -m pytest -m "timing and not needs_ollama and not needs_gpu and not needs_network"
         timeout-minutes: 10
         env:
           MOZUK_CI: "1"

@@ -124,3 +124,11 @@ Synthetic demo sessions in an isolated home, Windows 11, no `--ignore-ram`. Not 
 - Not measured: RAM of an idle MCP server.
 - The floors in `src/mozuk/ram.py` are policy, set well above these: 1 GB for keyword-only, 3 GB to install, 3.8 GB to
   build the full index.
+
+## F5 auto-recall latency (next, 2026-12-16)
+
+- One `claude -p` session on the author's laptop and real index, Haiku, 20 cue prompts sent one at a time.
+- Timed from the debug log: the `mozuk_recall` hook call to the hook's success line.
+- 19 cue prompts in the percentiles (the first one is set aside): p50 323 ms, p95 349 ms, max 358 ms.
+- Of all 20 prompts: 5 got recalled history, 14 were skipped as too slow, 1 matched too weakly.
+- Gate: p95 300 ms. Not met. F5 is not in 0.1 and stays off by default for 0.2.

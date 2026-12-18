@@ -289,14 +289,14 @@ def _add_commit(cfg, cid, doc_id, repo, ts, text):
 
 def test_a_commit_joins_a_decision_only_by_session_or_same_day_and_repo(tmp_path):
     cfg = _cfg(tmp_path)
-    _add_commit(cfg, "k-other", "session_other", "mozuk-lab", "2026-12-06T13:00:00Z",
-                "Commit 3904350 in mozuk-lab: say how many router hook rows are hidden; turn the router hook off display")
-    _add_commit(cfg, "k-same", "c4", "mozuk-lab", "2026-12-09T09:00:00Z",
-                "Commit abc1234 in mozuk-lab: turn the router hook off")
+    _add_commit(cfg, "k-other", "session_other", "example-lab", "2026-12-06T13:00:00Z",
+                "Commit 3904350 in example-lab: say how many router hook rows are hidden; turn the router hook off display")
+    _add_commit(cfg, "k-same", "c4", "example-lab", "2026-12-09T09:00:00Z",
+                "Commit abc1234 in example-lab: turn the router hook off")
     ids = {h["id"] for h in history_index.decision_hits(cfg, Q, emb=Fake())[0]}
     assert "k-other" not in ids  # names the topic, but another session on another day
     assert "k-same" in ids  # same session as the decision
-    anchor = {"doc_id": "s1", "ts": "2026-12-06T10:00:00Z", "project": "c:\work space\mozuk-lab"}
-    commit = {"doc_id": "session_x", "ts": "2026-12-06T18:00:00Z", "project": "mozuk-lab"}
+    anchor = {"doc_id": "s1", "ts": "2026-12-06T10:00:00Z", "project": "c:\work space\example-lab"}
+    commit = {"doc_id": "session_x", "ts": "2026-12-06T18:00:00Z", "project": "example-lab"}
     assert history_index._commit_linked(commit, [anchor])  # same day and repo
     assert not history_index._commit_linked({**commit, "project": "broffice-app"}, [anchor])

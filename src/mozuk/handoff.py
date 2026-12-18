@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import decisions
 from . import history_index as hi
+from . import report
 
 MAX_CHARS = 1000  # about 250 tokens by hi._tokens, under the 300 cap
 STALE_DAYS = 1
@@ -55,9 +56,11 @@ def block(cfg, cwd, now=None):
             return None
         newest = conn.execute("SELECT MAX(ts) FROM chunk").fetchone()[0]
         task = _last_task(conn, last["doc_id"])
-        decs = [r["text"] for r in conn.execute(
-            f"SELECT text FROM decision WHERE real='y' AND superseded_by IS NULL AND {_PROJ}=? "
-            "ORDER BY ts DESC, line DESC LIMIT 3", (key,))]
+        decs = [(r["ts"], r["source"], r["cid"] or r["id"], r["text"]) for r in conn.execute(
+            "SELECT d.ts, d.source, d.id, d.text, (SELECT c.id FROM chunk c WHERE c.source=d.source AND "
+            "c.doc_id=d.doc_id AND c.line=d.line ORDER BY c.part LIMIT 1) AS cid FROM decision d "
+            f"WHERE d.real='y' AND d.superseded_by IS NULL AND {_PROJ.replace('project', 'd.project')}=? "
+            "ORDER BY d.ts DESC, d.line DESC LIMIT 3", (key,))]
     finally:
         conn.close()
     now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -80,10 +83,33 @@ def block(cfg, cwd, now=None):
     nxt = _NEXT.search(src)
     if nxt:
         out.append("next step: " + _clip(nxt.group(1), 120))
-    for d in decs:
-        out.append("decision: " + _clip(d, 110))
+    for ts, source, did, d in decs:  # date, source and id: the reader can open it and judge how old it is
+        out.append(f"decision ({(ts or '')[:10]}, {source}, id={did}): " + _clip(d, 110))
+    flag = None
+    try:  # F2: one open contradiction in this repo, once per pair; never breaks the handoff
+        from . import contradictions
+        flag = contradictions.handoff_line(cfg, key)
+    except Exception:  # noqa: BLE001 - a warning is optional, the handoff is not
+        flag = None
+    if flag:
+        out.append(flag[0][:260])
+    near = None
+    try:  # F4: sessions Claude Code is about to delete, once per day; never breaks the handoff
+        from . import coverage
+        near = coverage.handoff_line(cfg, now.timestamp())
+    except Exception:  # noqa: BLE001 - a warning is optional, the handoff is not
+        near = None
+    if near:
+        out.append(near)
     out.append(f"notes: {path}; more: mozuk_history" if note is not None else "more: mozuk_history")
-    return "\n".join(out)[:MAX_CHARS]
+    text = "\n".join(out)[:MAX_CHARS]
+    if flag and flag[0][:260] in text:
+        contradictions.mark_warned(cfg["data_dir"], [flag[1]])
+        report.record(cfg["data_dir"], "f2_warning")
+    if near and near in text:
+        coverage.mark_shown(cfg, now.timestamp())
+    report.record(cfg["data_dir"], "handoff")
+    return text
 
 
 # "Where did we leave off" questions ask for the repo's recent sessions, not for a keyword hit (en, bg, bglat).

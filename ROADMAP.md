@@ -41,6 +41,7 @@ Fixed since the alpha: the free-RAM check crashed on macOS; it now reads `vm_sta
 - **Error to fix memory**: "you saw this error before, the fix was X", with the project and the date. On by default
   only if it passes its one test on a sealed set of errors it has never seen
 - Task recall that actually fires in Claude Code, fast enough to stay on
+- **claude.ai chats in true order** (browser capture, done): every message keeps claude.ai's own id and time, so a saved chat reads in the order it happened, with no duplicates. A file sent alone shows as an "[attachment: name]" line, never the file
 
 If setup, the demo or the error memory is not ready, the release waits rather than shipping without it.
 

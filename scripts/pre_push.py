@@ -77,7 +77,8 @@ def main():
         return 1
     free = ram.free_ram()
     if free >= ram.SUITE_FLOOR:
-        return subprocess.run([PY, "-m", "pytest", "-q"], cwd=ROOT).returncode
+        fast = subprocess.run([PY, "-m", "pytest", "-q", "-n", "auto", "-m", "not timing"], cwd=ROOT).returncode
+        return fast or subprocess.run([PY, "-m", "pytest", "-q", "-m", "timing"], cwd=ROOT).returncode
     tests = subset(changed())
     print(f"pre-push WARNING: {free / 1024 ** 3:.2f} GB RAM free, the full suite needs {ram.SUITE_FLOOR / 1024 ** 3:g} GB. "
           f"Running only the fast subset ({len(tests)} test files for the changed code). Run the full suite before the "

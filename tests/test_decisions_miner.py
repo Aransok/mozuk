@@ -174,7 +174,7 @@ ROWS2 = [
     (57, CODE, "y", [(A, "Going with the thing you complained about most: real Paladin mechanics and talents.")]),
     (58, CODE, "n", _qa("Do you want me to wire all of those so every setting on the dev page works?", "yes wire everything")),
     (59, CODE, "n", _qa("Push main to claude-playbook?", "y to the playbook push")),
-    (60, CODE, "n", _qa("Push main to mozuk-lab?", "y to the push")),
+    (60, CODE, "n", _qa("Push main to example-lab?", "y to the push")),
     # 61 was labelled y, but its question ("Fix it separately?") is routine with no object under the day-2 rules
     (61, CODE, "n", _qa("Fix it separately?", "y install it (merge, update plugin)")),
     (62, CODE, "n", _qa("Run it now?", "yes")),

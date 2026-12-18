@@ -3,7 +3,8 @@
 
 Sessions are summarized by a small local model (Ollama, qwen2.5:3b) or by Haiku, cached in the index (table
 `summary`) and indexed as one more chunk (role "summary", line 0) of that session, so later searches can find the
-session through its summary. Off unless [history] summary is "ollama" or "haiku".
+session through its summary. Off unless the summary step is on: [history] summary "ollama", "haiku" or "sonnet",
+or [models] (preset or summary key, see mozuk.models).
 When: in the background, by the daily `mozuk archive` (new or changed sessions, at most PER_RUN a run). A search only
 uses summaries that exist; it makes one at query time only with [history] summary_on_demand = true.
 The model sees scrubbed text only. Any failure leaves the session without a summary: nothing breaks because of it.
@@ -41,9 +42,16 @@ CHAT:
 SUMMARY:"""
 
 
+ON = ("ollama", "haiku", "sonnet")  # modes that make summaries
+
+
 def settings(cfg):
+    """mode: off, ollama, haiku or sonnet, from the summary step of mozuk.models (preset or per-step key)."""
+    from mozuk import models
     h = cfg.get("history", {})
-    return {"mode": h.get("summary", "off"), "model": h.get("summary_model", DEFAULT_MODEL),
+    r = models.resolve(cfg, "summary")
+    mode = r["model"] if r["backend"] == "claude" else r["backend"]
+    return {"mode": mode, "model": r["model"] or DEFAULT_MODEL,
             "on_demand": bool(h.get("summary_on_demand", False)), "per_run": int(h.get("summary_per_run", PER_RUN)),
             "url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
 
@@ -80,8 +88,13 @@ def _ollama(s, prompt):
 
 
 def _haiku(s, prompt):
-    from mozuk.forge.tags import haiku_runner
-    reply = haiku_runner(prompt)
+    """Haiku or Sonnet (s["mode"]) through the user's own `claude` CLI."""
+    if s["mode"] == "haiku":
+        from mozuk.forge.tags import haiku_runner
+        reply = haiku_runner(prompt)
+    else:
+        from mozuk import models
+        reply = models.claude_call(s["mode"], prompt)
     return reply, (len(prompt) + len(reply or "")) // 4  # an estimate: the CLI does not report tokens here
 
 
@@ -94,7 +107,7 @@ def _clean(text):
 def summarize(cfg, text, runner=None):
     """(summary, tokens), or ("", 0) when off, empty or failed."""
     s = settings(cfg)
-    if s["mode"] not in ("ollama", "haiku") or not text.strip():
+    if s["mode"] not in ON or not text.strip():
         return "", 0
     prompt = PROMPT.format(words=MAX_OUT_WORDS, chat=text)
     try:
@@ -141,7 +154,7 @@ def ensure(cfg, conn, emb, sessions, runner=None, limit=MAX_NEW):
     Returns {"made": n, "secs": model seconds, "tokens": n}; counts only."""
     s = settings(cfg)
     stats = {"made": 0, "secs": 0.0, "tokens": 0}
-    if s["mode"] not in ("ollama", "haiku"):
+    if s["mode"] not in ON:
         return stats
     for source, doc_id in sessions:
         if stats["made"] >= limit:
@@ -152,7 +165,7 @@ def ensure(cfg, conn, emb, sessions, runner=None, limit=MAX_NEW):
         t = time.perf_counter()
         summary, tokens = summarize(cfg, text, runner)
         secs = time.perf_counter() - t
-        if summary and store(conn, emb, source, doc_id, summary, s["model"] if s["mode"] == "ollama" else "haiku", secs, tokens):
+        if summary and store(conn, emb, source, doc_id, summary, s["model"], secs, tokens):
             stats["made"] += 1
             stats["secs"] = round(stats["secs"] + secs, 2)
             stats["tokens"] += tokens
@@ -174,7 +187,7 @@ def backfill(cfg, conn, emb, runner=None, limit=None):
     """Summarize the sessions that are due (new or changed), at most `limit` (default [history] summary_per_run).
     A changed session gets a fresh summary in place of the old one."""
     s = settings(cfg)
-    if s["mode"] not in ("ollama", "haiku"):
+    if s["mode"] not in ON:
         return {"made": 0, "secs": 0.0, "tokens": 0, "due": 0}
     todo = due(conn, limit or s["per_run"])
     conn.execute("DELETE FROM summary WHERE key IN (%s)" % ",".join("?" * len(todo)), [key(*t) for t in todo]) if todo else None
@@ -185,7 +198,14 @@ def backfill(cfg, conn, emb, runner=None, limit=None):
 def daily(cfg, sync=None, embedder=None, runner=None, free=None):
     """The daily archive step: sync the index (so new sessions are in it), then backfill summaries. Counts only, or a
     reason it skipped. Never raises: the archive itself must not fail because of this step."""
-    if settings(cfg)["mode"] not in ("ollama", "haiku"):
+    from mozuk import models
+    try:
+        mode = settings(cfg)["mode"]
+        if mode in models.CLAUDE_MODELS and runner is None:
+            models.claude_path("summary")  # no `claude` CLI: say so, never fall back
+    except models.ModelError as e:
+        return f"skipped: {e}"
+    if mode not in ON:
         return "summaries off"
     from mozuk import history_index
     from mozuk.ram import free_ram

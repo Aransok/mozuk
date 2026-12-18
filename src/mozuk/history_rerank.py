@@ -21,8 +21,15 @@ _clock = time.perf_counter
 
 
 def settings(cfg):
+    """url from the rerank step of mozuk.models ([models] rerank, else [history] rerank_url); "" means off."""
+    from mozuk import models
     h = cfg.get("history", {})
-    return {"url": h.get("rerank_url", ""), "pool": int(h.get("rerank_pool", POOL))}
+    try:
+        url = models.rerank_url(cfg)
+    except models.ModelError as e:  # a bad [models] value: the search goes on without rerank
+        print(f"mozuk: {e}; rerank off", file=sys.stderr)
+        url = ""
+    return {"url": url, "pool": int(h.get("rerank_pool", POOL))}
 
 
 def on(cfg):

@@ -79,6 +79,8 @@ def pending_drafts(data_dir):
             out.append((p.name, "skill", p))
         elif p.suffix == ".md" and p.stem.startswith("vault-"):
             out.append((p.stem, "vault", p))
+        elif p.suffix == ".md" and p.stem.startswith("guide-"):
+            out.append((p.stem, "guide", p))
         elif p.suffix == ".md":
             rule = p.stem.startswith("rule-")
             out.append((p.stem[5:] if rule else p.stem, "rule" if rule else "agent", p))
@@ -94,11 +96,16 @@ def pending_notice(data_dir):
             'Say "approve forge skills" or "show forge skills".')
 
 
-def session_start():
+def session_start(stdin=None):
     """Print one line when Forge drafts wait and the repo's handoff block, and spawn a detached `mozuk archive`.
-    Always returns 0."""
+    After a compact with F7 on, one more line says so. Always returns 0."""
     try:
         cfg = load_config()
+        from . import compact
+        if compact.config(cfg)["enabled"]:
+            after = compact.after_line(cfg, compact._read_event(stdin))
+            if after:
+                print(frame.past_data(after))
         line = pending_notice(cfg["data_dir"])
         if line:
             print(line)
@@ -116,7 +123,10 @@ def session_start():
                 # an install that was deferred for low RAM finishes here, in the background, once the memory is free
                 from . import ram
                 pending = (data_dir / "install-import-pending").is_file() and ram.free_ram() >= ram.KEYWORD_FLOOR
-                proc = _spawn(data_dir, ("install", "--import-only") if pending else ("archive",))
+                from .forge import guide
+                weekly = not pending and guide.weekly_due(load_config()) and ram.free_ram() >= ram.KEYWORD_FLOOR
+                args = ("install", "--import-only") if pending else ("forge", "weekly") if weekly else ("archive",)
+                proc = _spawn(data_dir, args)
                 lock.write_text(f"{proc.pid} {time.time()}")
             except Exception:
                 lock.unlink(missing_ok=True)

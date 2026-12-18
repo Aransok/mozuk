@@ -6,6 +6,7 @@ to <data_dir>. Errors come back as tool text; the server keeps running.
 """
 import os
 import sqlite3
+import sys
 import threading
 import time
 from typing import Annotated
@@ -37,7 +38,37 @@ def mozuk_rules(task: str, kinds: list[str] | None = None) -> str:
             emb.cache.close()
     except (EmbedError, OSError, sqlite3.Error, ValueError) as e:
         return f"mozuk_rules error: {e}"
-    return playbook.format_hits(hits, cfg)
+    from mozuk.secrets import apply_labels
+    return apply_labels(playbook.format_hits(hits, cfg), cfg)
+
+
+def mozuk_assets(query: Annotated[str, Field(description="What you are about to build, e.g. \"wooden wheel, low poly\" or \"city bus\".")]) -> str:
+    """Search the asset vault BEFORE building a 3D model, scene, UI piece or flow: saved parts (wheel, door) and
+    assemblies (bus) with their build script, size, triangles and snap points. Reuse or re-run one instead of
+    building from zero. Off unless [assets] enabled = true."""
+    from . import assets
+    cfg = load_config()
+    if not assets.config(cfg)["enabled"]:
+        return "the asset vault is off ([assets] enabled = true turns it on)"
+    try:
+        return frame.past_data(assets.format_find(cfg, query, assets.find(cfg, query)))
+    except (OSError, sqlite3.Error, ValueError, assets.Refused) as e:
+        return f"mozuk_assets error: {e}"
+
+
+def _register_optional_tools(cfg=None):
+    """Tools of features that are off by default appear only when turned on: an unused tool still costs context."""
+    from . import assets
+    try:
+        on = assets.config(cfg or load_config())["enabled"]
+    except Exception:  # noqa: BLE001 - a bad config never stops the server
+        on = False
+    if on:
+        server.tool()(mozuk_assets)
+    return on
+
+
+_register_optional_tools()
 
 
 Q_DESC = ("REQUIRED. The question in plain words, exactly as the user asked it, e.g. "
@@ -58,7 +89,8 @@ def mozuk_history(query: Annotated[str, Field(description=Q_DESC)],
     Returns at most 6 compact hits (under 4 KB; 2 KB for k=4), each with date, project or chat title, source, id, file paths
     mentioned and a snippet of at most 300 chars.
     Decision questions come back newest first with an on/off stance per hit, and a CONTRADICTION line when a newer
-    hit overturns an older one: trust the newest. Call mozuk_get with an id for the full text."""
+    hit overturns an older one: the newer one is not proof, check it covers the same scope. Hits marked unconfirmed
+    have no yes from the user. Call mozuk_get with an id for the full text."""
     from . import history_index
     cfg = load_config()
     if not (query or "").strip():
@@ -131,7 +163,7 @@ def mozuk_decisions(topic: Annotated[str, Field(description="REQUIRED. What the 
                     include_history: Annotated[bool, Field(description="optional: also show decisions a newer one superseded")] = False) -> str:
     """What was decided about a topic. Approved decision rows come first (judged real, superseded ones hidden unless
     include_history); with none, it falls back to history search, newest first with an on/off stance per hit and a
-    CONTRADICTION line when a newer message overturns an older one: trust the newest. The answer says which source
+    CONTRADICTION line when a newer message overturns an older one: check the newer one covers the same scope. Unconfirmed hits have no yes from the user. The answer says which source
     it used. Example: mozuk_decisions(topic="router hook")."""
     from . import decisions, history_index
     if not (topic or "").strip():
@@ -153,6 +185,8 @@ def mozuk_decisions(topic: Annotated[str, Field(description="REQUIRED. What the 
                       contradiction=bool(flag))
             out = "no approved decision rows on this topic; from history search:\n" + \
                 _honest(cfg, tr, topic, history_index.evidence(hits), history_index.format_decisions(hits, note, flag, q))
+        from . import contradictions  # F2: open contradictions on the topic, shown every time
+        out += "".join("\n" + x for x in contradictions.topic_lines(cfg, topic, project))
     except (OSError, sqlite3.Error, ValueError) as e:
         tr["error"] = type(e).__name__
         out = f"mozuk_decisions error: {e}"
@@ -172,13 +206,43 @@ def mozuk_get(id: str, expand: int = 2, page: int = 1) -> str:
         return f"mozuk_get error: {e}"
 
 
-def _warm():
-    """Background: history index caches only (not the model). Errors never stop the server."""
+@server.tool()
+def mozuk_recall(prompt: str, session_id: str = "") -> str:
+    """Internal: the F5 auto-recall hook calls this before each prompt. Returns hook JSON; '{}' when off."""
+    import json
+    from . import recall
     try:
-        from . import history_index
-        history_index.warm(load_config())
-    except Exception:  # noqa: BLE001 - a warm-up failure only means the first search is slower
-        pass
+        cfg = load_config()
+        text = recall.on_prompt({"prompt": prompt, "session_id": session_id}, cfg, start=time.perf_counter())
+    except Exception as e:  # noqa: BLE001 - a hook never breaks the prompt; the type only, never the prompt
+        print(f"mozuk: recall tool warning: {type(e).__name__}", file=sys.stderr)
+        return "{}"
+    if not text:
+        return "{}"
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}})
+
+
+WARM_EVERY = 60  # seconds between looks at the index generation
+
+
+def _warm(rounds=None, sleep=time.sleep):
+    """Background: fill the history index caches (not the model) at start, and again whenever a sync changes the index,
+    so the first recall after a sync is not the slow one. Errors never stop the server. rounds: tests only."""
+    seen = object()
+    n = 0
+    while rounds is None or n < rounds:
+        n += 1
+        try:
+            from . import history_index
+            cfg = load_config()
+            now = history_index.generation_of(cfg)
+            if now is not None and now != seen:
+                history_index.warm_all(cfg)
+                seen = now
+        except Exception:  # noqa: BLE001 - a warm-up failure only means the first search is slower
+            pass
+        if rounds is None or n < rounds:
+            sleep(WARM_EVERY)
 
 
 def main():

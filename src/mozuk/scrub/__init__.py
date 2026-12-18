@@ -2,6 +2,7 @@
 """Secret scrubber: replaces secrets with [SECRET:<type>:<hash8>].
 
 Only counts per type leave this module; matched values are never logged."""
+import contextvars
 import re
 import time
 import tomllib
@@ -15,6 +16,22 @@ RULES = [(r["id"], re.compile(r["regex"]), r.get("group", 0),
           re.compile(r["placeholder"]) if "placeholder" in r else None) for r in _CFG["rule"]]
 BINARY_SUFFIXES = {".png", ".pdf"}
 _MARKER = re.compile(r"\[SECRET:[a-z-]+:[0-9a-f]{8}\]")  # a value that is exactly a marker is already scrubbed
+_SINK = contextvars.ContextVar("mozuk_scrub_sink", default=None)  # secret pointers (0.3): set only by capture()
+
+
+class capture:
+    """`with capture(sink):` calls sink(rule, hash8, value, text, start) for each value replaced. The sink must only
+    remember: no I/O inside the scrub (the keyring write happens after, in Collector.flush)."""
+
+    def __init__(self, sink):
+        self.sink = sink
+
+    def __enter__(self):
+        self.token = _SINK.set(self.sink)  # this thread or task only: a scrub elsewhere is never captured
+        return self.sink
+
+    def __exit__(self, *exc):
+        _SINK.reset(self.token)
 
 
 def marker(type_: str, value: str) -> str:
@@ -106,7 +123,14 @@ def _scrub(text: str, deadline=None) -> tuple[str, dict[str, int]]:
             if _MARKER.fullmatch(value) or placeholder and placeholder.match(value):
                 continue
             counts[rid] += 1
-            parts += [text[last:m.start(grp)], marker(rid, value)]
+            mk = marker(rid, value)
+            sink = _SINK.get()
+            if sink is not None:
+                try:
+                    sink(rid, mk[-9:-1], value, text, m.start(grp))
+                except Exception:  # noqa: BLE001 - capture is optional, the scrub is not
+                    pass
+            parts += [text[last:m.start(grp)], mk]
             last = m.end(grp)
         if parts:
             text = "".join(parts) + text[last:]

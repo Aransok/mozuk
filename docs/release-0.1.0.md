@@ -49,6 +49,8 @@ All measured on the author's own history. Your results may differ.
 | Planted secrets replaced by the scrubber | 20 of 20, no false positives on normal transcripts | [numbers](https://github.com/Aransok/mozuk/blob/main/docs/_research/numbers.md) |
 | Archive size against raw transcripts | about 4.8x smaller | [numbers](https://github.com/Aransok/mozuk/blob/main/docs/_research/numbers.md) |
 
+F5 auto-recall (built on `next`, not in 0.1): p95 349 ms in one warm session, 19 cue prompts. The 300 ms gate is not met, so it stays off by default for 0.2. ([numbers](https://github.com/Aransok/mozuk/blob/main/docs/_research/numbers.md))
+
 ## Known limits
 
 !!! warning "Known limits"

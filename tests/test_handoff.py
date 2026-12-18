@@ -45,7 +45,7 @@ def test_names_last_task_decisions_and_stays_in_cap(env, capsys):
     seed(env)
     out = run(capsys)
     assert "fix the login bug" in out
-    assert out.count("decision:") == 3
+    assert out.count("decision (") == 3
     assert "more: mozuk_history" in out
     assert len(out.split()) * 1.5 <= 300
 

@@ -7,7 +7,7 @@ from collections import namedtuple
 import keyring
 import pytest
 
-from mozuk import doctor
+from mozuk import doctor, rescrub
 from mozuk.doctor import main, run_checks
 
 DAY = 86400
@@ -24,6 +24,7 @@ def cfg(tmp_path, monkeypatch):
     data = tmp_path / "data"
     (data / "archive").mkdir(parents=True)
     (data / "archive" / "a.jsonl.zst").write_bytes(b"x")
+    rescrub.stamp(data)  # a current install has the scrub-rules stamp
     repo = tmp_path / "backup"
     (repo / "snapshots").mkdir(parents=True)
     (repo / "snapshots" / "snap.tar").write_bytes(b"x")

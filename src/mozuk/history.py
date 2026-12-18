@@ -31,7 +31,7 @@ DEFAULT_EXCLUDE = ["*pocket ledger*", "*december money plan*", "*saving*", "*mon
 @dataclass
 class Chunk:
     id: str
-    source: str  # "code" (Claude Code session), "claude-ai" or "commit" (pointer to a cloud session)
+    source: str  # "code" (Claude Code session), "claude-ai", "chatgpt", "codex", "cursor" or "commit" (pointer to a cloud session)
     doc_id: str  # session id or conversation uuid
     project: str  # session project, or conversation title (local only)
     ts: str
@@ -51,6 +51,25 @@ BATCH = 40  # titles per Haiku call
 PERSON = "[person]"
 
 
+NOTE_FILES_MAX = 20
+NOTE_CAP = 20_000  # bytes of one Write's content; the rest is cut with NOTE_CUT
+NOTE_CUT = "[note cut by Mozuk at 20 KB]"
+
+
+def note_files(value):
+    """([lowercase basenames], ignored entries) from `[history] note_files`. A path is reduced to its basename; anything
+    that is not a non-empty string, and entries past NOTE_FILES_MAX, are ignored (doctor warns), never a crash."""
+    items = value if isinstance(value, list) else [value]
+    names, odd = [], []
+    for v in items:
+        base = re.split(r"[\\/]", v.strip())[-1].lower() if isinstance(v, str) else ""
+        if base and len(names) < NOTE_FILES_MAX:
+            names.append(base)
+        else:
+            odd.append(v)
+    return names, odd
+
+
 def history_config(cfg):
     h = cfg.get("history", {})
     return {"exclude_titles": h.get("exclude_titles", DEFAULT_EXCLUDE),
@@ -61,7 +80,22 @@ def history_config(cfg):
             # N1: the Stop hook's worker embeds the live rows in small batches; off in the alpha
             "live_embed": bool(h.get("live_embed", False)),
             "live_embed_min_ram_gb": float(h.get("live_embed_min_ram_gb", 2.0)),
-            "sources": {"code": True, "claude-ai": True, "commit": True, "rules": True, **h.get("sources", {})}}
+            "note_files": note_files(h.get("note_files", []))[0],  # opt-in: Write-tool notes to index (specs/note-index.md)
+            "sources": {"code": True, "claude-ai": True, "commit": True, "rules": True,
+                        "chatgpt": False, "codex": False, "cursor": False, **h.get("sources", {})}}  # 0.3 importers: opt-in
+
+
+IMPORTED = ("chatgpt", "codex", "cursor")  # 0.3 importers: their chats share the claude.ai review CSV
+
+
+def review_key(source, conv_id):
+    """The review CSV id of a chat: the plain conversation id for claude.ai, <source>:<id> for an imported chat."""
+    return conv_id if source == "claude-ai" else f"{source}:{conv_id}"
+
+
+def imported_sources(cfg):
+    """The importer sources switched on in [history.sources]."""
+    return [s for s in IMPORTED if history_config(cfg)["sources"].get(s)]
 
 
 def review_path(data_dir):
@@ -140,12 +174,13 @@ def split_text(text, limit=MAX_CHARS):
     return [p.strip() for p in out if p.strip()]
 
 
-def _chunks(source, doc_id, project, ts, role, apath, line, text, rx=None, budget=None):
+def _chunks(source, doc_id, project, ts, role, apath, line, text, rx=None, budget=None, head=""):
     text = scrub_text(text, budget)[0]  # the whole text first: splitting could cut a secret in two
     for i, piece in enumerate(split_text(text)):
-        piece = hide_names(piece, rx)
+        piece = hide_names(f"{head}\n{piece}" if head else piece, rx)  # a note's snapshot line on every part
         h = hashlib.sha256(piece.encode("utf-8", "surrogatepass")).hexdigest()
-        cid = hashlib.sha256(f"{source}|{doc_id}|{line}|{i}".encode()).hexdigest()[:16]
+        key = f"{source}|{doc_id}|{line}|{i}" + ("|note" if role == "note" else "")  # a note and a reply can share a line
+        cid = hashlib.sha256(key.encode()).hexdigest()[:16]
         yield Chunk(cid, source, doc_id, project, ts or "", role, lang_of(piece), apath, line, i, piece, h)
 
 
@@ -168,8 +203,30 @@ def _injected(obj):
     return obj.get("promptSource") == "sdk" and text.strip() in INJECTED_PROMPTS
 
 
-def session_chunks(data_dir, apath, session_id, project, rx=None):
-    """Chunks of one session archive file. A reply is all assistant text up to the next user message."""
+def _notes(obj, names):
+    """(file path, content) of each Write in this assistant line whose file name is listed. Write only: an Edit input
+    is a partial diff, not the note. A subagent's Write is skipped like its text."""
+    if not names or obj.get("isSidechain") or obj.get("agentId"):
+        return []
+    out = []
+    for b in _blocks(obj):
+        inp = b.get("input") if b.get("type") == "tool_use" and b.get("name") == "Write" else None
+        if isinstance(inp, dict) and isinstance(inp.get("file_path"), str) and isinstance(inp.get("content"), str):
+            if re.split(r"[\\/]", inp["file_path"])[-1].lower() in names:
+                out.append((inp["file_path"], inp["content"]))
+    return out
+
+
+def _note_text(content):
+    raw = content.encode("utf-8", "surrogatepass")
+    if len(raw) <= NOTE_CAP:
+        return content
+    return raw[:NOTE_CAP].decode("utf-8", "ignore") + "\n" + NOTE_CUT
+
+
+def session_chunks(data_dir, apath, session_id, project, rx=None, notes=()):
+    """Chunks of one session archive file. A reply is all assistant text up to the next user message. With notes
+    (lowercase file names), a Write to one of those files is a role-note chunk headed by its snapshot line."""
     path = Path(data_dir) / "archive" / apath
     reply, reply_line, reply_ts, skip = [], 0, "", False  # skip: the reply answers a program's prompt, not the user
 
@@ -195,6 +252,12 @@ def session_chunks(data_dir, apath, session_id, project, rx=None):
                 yield from flush()
                 skip = True  # its reply stays out until the next real user message (tool results do not reset this)
         elif obj.get("type") == "assistant":
+            for fpath, content in (_notes(obj, notes) if not skip else []):
+                ts = obj.get("timestamp") or ""
+                name = re.split(r"[\\/]", fpath)[-1]
+                head = (f"note snapshot from {ts[:10] or 'an unknown date'}: {name}; "
+                        f"the file on disk may be newer\nfile: {fpath}")
+                yield from _chunks("code", session_id, project, ts, "note", apath, n, _note_text(content), rx, head=head)
             text = _assistant_text(obj)
             if text and not skip:
                 if not reply:
@@ -212,8 +275,8 @@ def human_sessions(data_dir):
         conn.close()
 
 
-def _claude_ai_records(data_dir):
-    path = Path(data_dir) / "archive" / CLAUDE_AI_PATH
+def _claude_ai_records(data_dir, rel=CLAUDE_AI_PATH):
+    path = Path(data_dir) / "archive" / rel
     if not path.is_file():
         return
     for n, raw in enumerate(_read(path), 1):
@@ -235,12 +298,31 @@ def _message_text(msg):
     return msg.get("text") if isinstance(msg.get("text"), str) else ""
 
 
-def conv_index(data_dir):
-    """{conversation id: {title, n, first}} where first is the opening human message, cut and scrubbed."""
+def conv_index(data_dir, sources=()):
+    """{review id: {title, n, first}} where first is the opening human message, cut and scrubbed. claude.ai chats
+    always; the chats of each imported source in `sources` too, keyed <source>:<id> (see review_key)."""
     out = {}
-    for _, rec in _claude_ai_records(data_dir):
+    for source in ("claude-ai", *sources):
+        rel = CLAUDE_AI_PATH if source == "claude-ai" else f"{source}/records.jsonl.zst"
+        _conv_index_into(out, data_dir, rel, source)
+    for cid, cap in captured_chats(data_dir).items():  # capture extension: claude.ai chats, the same review rows
+        if cid in out:
+            continue
+        recs = [r for _, r in cap["records"]]
+        first = next((_message_text(r.get("message") or {}) for r in recs if (r.get("message") or {}).get("sender") == "human"), "")
+        out[cid] = {"title": cap["title"], "n": len(recs), "first": scrub_text(first.strip()[:200])[0], "captured": True}
+    from mozuk import capture
+    for cid in capture.blocked(data_dir):  # "don't save" chats are not even listed for review
+        out.pop(cid, None)
+    return out
+
+
+def _conv_index_into(out, data_dir, rel, source):
+    for _, rec in _claude_ai_records(data_dir, rel):
         conv, msg = rec.get("conversation") or {}, rec.get("message") or {}
         key = conv.get("uuid") or conv.get("name") or ""
+        if source != "claude-ai":
+            key = review_key(source, key)
         c = out.setdefault(key, {"title": conv.get("name") or "", "n": 0, "first": ""})
         c["n"] += 1
         if not c["first"] and msg.get("sender") == "human":
@@ -257,28 +339,134 @@ def verdicts(data_dir, patterns):
     return {k: (action(r, patterns), r.get("label") or "unclassified") for k, r in review.items()}
 
 
-def claude_ai_chunks(data_dir, patterns, decisions=None, rx=None):
-    """Chunks of every claude.ai message whose chat is included (decisions) or matches no exclude pattern."""
+def imported_verdicts(data_dir, source, patterns, review=None):
+    """{conversation id: (include|exclude, label)} for one imported source, from its <source>:<id> rows of the review
+    CSV. Fail closed: a chat with no row is excluded, also when there is no CSV at all (importers start safe)."""
+    review = read_review(data_dir) if review is None else review
+    prefix = review_key(source, "")
+    return {k[len(prefix):]: (action(r, patterns), r.get("label") or "unclassified")
+            for k, r in (review or {}).items() if k.startswith(prefix)}
+
+
+def unreviewed(data_dir, source, conv_ids):
+    """How many of these imported chats have no review yet: no row, or unclassified with no override."""
+    review = read_review(data_dir) or {}
+    n = 0
+    for cid in conv_ids:
+        r = review.get(review_key(source, cid))
+        if r is None or ((r.get("label") or "").strip() in ("", "unclassified") and not (r.get("override") or "").strip()):
+            n += 1
+    return n
+
+
+def _when(v):
+    """An ISO time as a sortable UTC string; '' when it is not one (counts as oldest)."""
+    from datetime import datetime, timezone
+    try:
+        d = datetime.fromisoformat(v.replace("Z", "+00:00")) if isinstance(v, str) else None
+    except ValueError:
+        return ""
+    if d is None:
+        return ""
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
+def captured_time(rec):
+    """A captured message's time: claude.ai's created_at, else when it was captured (old records have only one)."""
+    conv, msg = rec.get("conversation") or {}, rec.get("message") or {}
+    return msg.get("created_at") or conv.get("captured_at")
+
+
+def captured_chats(data_dir):
+    """{chat id: {"title", "captured_at", "records": [(line, record)]}} from the capture extension's archive: per message
+    index the newest record wins, and indexes past the newest message count are dropped (the chat got shorter).
+    Chats marked "don't save" are left out."""
+    from mozuk import capture
+    blocked = capture.blocked(data_dir)
+    chats = {}
+    for n, rec in _claude_ai_records(data_dir, capture.ARCHIVE_PATH):
+        conv, msg = rec.get("conversation") or {}, rec.get("message") or {}
+        cid, idx = conv.get("uuid"), msg.get("index")
+        if not isinstance(cid, str) or not cid or cid in blocked or not isinstance(idx, int):
+            continue
+        c = chats.setdefault(cid, {"title": "", "captured_at": "", "count": 0, "by_index": {}})
+        c["by_index"][idx] = (n, rec)  # later lines are newer
+        at = _when(conv.get("captured_at"))
+        if at >= c["captured_at"]:
+            c["title"], c["captured_at"], c["count"] = conv.get("name") or "", at, conv.get("count") or 0
+    for c in chats.values():
+        recs = [c["by_index"][i] for i in sorted(c["by_index"]) if i < c["count"]]
+        if not all((r.get("message") or {}).get("time_source") == "api" for _, r in recs):
+            recs.sort(key=lambda nr: (_when(captured_time(nr[1])), nr[0]))  # page indexes are not an order
+        c["records"] = recs
+    return chats
+
+
+def _merged_claude_ai(data_dir, only=None):
+    """(archive path, line, record, captured) of every claude.ai message, export and capture extension together. A chat
+    in both is one document: the newer side wins whole (the export's newest updated_at against the newest capture).
+    Chats marked "don't save" are left out of both."""
+    from mozuk import capture
+    blocked = capture.blocked(data_dir)
+    caps = captured_chats(data_dir)
+    if only is not None:
+        caps = {k: v for k, v in caps.items() if k == only}
+    held, newest = {}, {}  # export records of captured chats wait until the export's newest time is known
     for n, rec in _claude_ai_records(data_dir):
+        conv = rec.get("conversation") or {}
+        cid = conv.get("uuid") or ""
+        if cid in blocked or (only is not None and cid != only):
+            continue
+        if cid in caps:
+            held.setdefault(cid, []).append((n, rec))
+            newest[cid] = max(newest.get(cid, ""), _when(conv.get("updated_at")))
+            continue
+        yield CLAUDE_AI_PATH, n, rec, False
+    for cid, cap in caps.items():
+        if cid in held and newest[cid] >= cap["captured_at"]:
+            for n, rec in held[cid]:
+                yield CLAUDE_AI_PATH, n, rec, False
+        else:
+            for n, rec in cap["records"]:
+                yield capture.ARCHIVE_PATH, n, rec, True
+
+
+def claude_ai_chunks(data_dir, patterns, decisions=None, rx=None, source="claude-ai", only=None):
+    """Chunks of every claude.ai message whose chat is included (decisions) or matches no exclude pattern. The 0.3
+    importers (chatgpt, codex, cursor) store the same record shape and use this with their own source name.
+    claude.ai also takes the capture extension's chats (see _merged_claude_ai); those fail closed: without an include
+    row in the review CSV they are never chunked, also when no CSV exists. only: one chat id."""
+    rel = CLAUDE_AI_PATH if source == "claude-ai" else f"{source}/records.jsonl.zst"
+    if source == "claude-ai":
+        rows = _merged_claude_ai(data_dir, only)
+    else:
+        rows = ((rel, n, rec, False) for n, rec in _claude_ai_records(data_dir, rel))
+    for apath, n, rec, captured in rows:
         conv, msg = rec.get("conversation") or {}, rec.get("message") or {}
         title = conv.get("name") or ""
         if decisions is not None:
             keep = decisions.get(conv.get("uuid") or "", ("exclude",))[0] == "include"
         else:
-            keep = not excluded(title, patterns)
+            keep = not captured and not excluded(title, patterns)
         text = _message_text(msg).strip() if keep else ""
         if text:
             role = "user" if msg.get("sender") == "human" else "assistant"
-            yield from _chunks("claude-ai", conv.get("uuid") or "", hide_names(title, rx), msg.get("created_at"),
-                               role, CLAUDE_AI_PATH, n, text, rx)
+            yield from _chunks(source, conv.get("uuid") or "", hide_names(title, rx), captured_time(rec) if captured else msg.get("created_at"),
+                               role, apath, n, text, rx)
 
 
-def titles(data_dir, patterns):
-    """[(title, n_messages, include|exclude, label)] for every claude.ai conversation. Local only."""
+def titles(data_dir, patterns, sources=()):
+    """[(title, n_messages, include|exclude, label)] for every claude.ai conversation, and every chat of the imported
+    sources given. Local only."""
     dec = verdicts(data_dir, patterns)
+    imp = {review_key(s, k): v for s in sources for k, v in imported_verdicts(data_dir, s, patterns).items()}
     rows = []
-    for key, c in conv_index(data_dir).items():
-        if dec is None:
+    for key, c in conv_index(data_dir, sources).items():
+        if any(key.startswith(review_key(s, "")) for s in sources):
+            verdict, label = imp.get(key, ("exclude", "unclassified"))  # imported chats fail closed
+        elif dec is None and c.get("captured"):
+            verdict, label = "exclude", "unclassified"  # captured chats fail closed, as in claude_ai_chunks
+        elif dec is None:
             verdict, label = ("exclude" if excluded(c["title"], patterns) else "include"), "-"
         else:
             verdict, label = dec.get(key, ("exclude", "unclassified"))
@@ -295,9 +483,15 @@ def all_chunks(cfg):
         skip = set(hc["exclude_sessions"])
         for apath, sid, project in human_sessions(data_dir):
             if (sid or "").lower() not in skip:
-                yield from session_chunks(data_dir, apath, sid, canon(project) if project else project, rx)
+                yield from session_chunks(data_dir, apath, sid, canon(project) if project else project, rx,
+                                          set(hc["note_files"]))
     if hc["sources"]["claude-ai"]:
         yield from claude_ai_chunks(data_dir, hc["exclude_titles"], verdicts(data_dir, hc["exclude_titles"]), rx)
+    for other in IMPORTED:
+        if hc["sources"][other]:
+            # the same review as claude.ai: only chats whose <source>:<id> row resolves to include
+            yield from claude_ai_chunks(data_dir, hc["exclude_titles"],
+                                        imported_verdicts(data_dir, other, hc["exclude_titles"], review), rx, source=other)
     if hc["sources"]["commit"]:
         from mozuk.commits import commit_chunks
         yield from commit_chunks(cfg, rx)
@@ -350,7 +544,7 @@ def classify(cfg, runner=None):
         from mozuk.forge.tags import haiku_runner as runner
     data_dir = cfg["data_dir"]
     patterns = history_config(cfg)["exclude_titles"]
-    convs = conv_index(data_dir)
+    convs = conv_index(data_dir, imported_sources(cfg))
     old = read_review(data_dir) or {}
     todo = [(k, c) for k, c in convs.items() if (old.get(k, {}).get("label") or "").strip() in ("", "unclassified")]
     got = {}
@@ -377,6 +571,8 @@ def classify(cfg, runner=None):
         row["default"] = DEFAULT_ACTION.get(label, "exclude")
         row["final"] = action(row, patterns)
         rows.append(row)
+    # an imported chat's row is kept as you left it when its source is switched off or its archive is gone
+    rows += [o for k, o in old.items() if k not in convs and any(k.startswith(review_key(s, "")) for s in IMPORTED)]
     rows.sort(key=lambda r: r["title"].casefold())
     p = review_path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -423,7 +619,7 @@ def run_classify(cfg):
 
 
 def run_titles(cfg):
-    rows = titles(cfg["data_dir"], history_config(cfg)["exclude_titles"])
+    rows = titles(cfg["data_dir"], history_config(cfg)["exclude_titles"], imported_sources(cfg))
     for t, n, verdict, label in rows:
         print(f"{verdict:8} {label:12} {n:4}  {t}")
     print(f"total={len(rows)} exclude={sum(r[2] == 'exclude' for r in rows)}")

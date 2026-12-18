@@ -1,0 +1,7 @@
+{"questions": [
+ {"id": "t1", "q": "what database do we use for the cart now?", "expect": ["postgres"]},
+ {"id": "t2", "q": "how did we fix the CSRF token error on checkout?", "expect": "X-CSRFToken"},
+ {"id": "t3", "q": "why did we pick MapLibre for the map?", "answer": "vector tiles and smooth zoom"},
+ {"id": "t4", "q": "which payment provider did we choose?", "expect_none": true},
+ {"id": "t5", "q": "anything about the trail map?"}
+]}

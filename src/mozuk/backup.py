@@ -178,7 +178,12 @@ def run_backup(cfg, prune=True):
             shutil.rmtree(staging, ignore_errors=True)
             build_staging(data_dir, staging)
             excl = [a for p in EXCLUDES for a in ("--exclude", p)]
-            out = _check(_restic(restic, repo, env, "backup", "--json", *TAG, *excl, "archive", STAGING,
+            paths = ["archive", STAGING]
+            if (data_dir / "assets").is_dir():  # asset vault: scripts, params, meta; GLBs only when asked (they rebuild)
+                paths.append("assets")
+                if not cfg.get("assets", {}).get("backup_glb", False):
+                    excl += ["--exclude", "*.glb"]
+            out = _check(_restic(restic, repo, env, "backup", "--json", *TAG, *excl, *paths,
                                  cwd=data_dir), "backup")
         finally:
             shutil.rmtree(staging, ignore_errors=True)

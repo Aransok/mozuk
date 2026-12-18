@@ -107,6 +107,15 @@ def _purge(data_dir, ask):
         answer = ""
     if answer.strip() != CONFIRM:
         return True, f"data: kept {data_dir}"
+    try:  # secret pointers: pending keyring entries go, kept ones stay and are listed (R10)
+        from mozuk import secrets
+        removed, kept = secrets.purge_pending(data_dir)
+        if removed:
+            print(f"secrets: removed {removed} pending keyring entries")
+        for label in kept:
+            print(f"secrets: kept, not deleted: {label} (remove it in your OS credential manager)")
+    except Exception as e:  # noqa: BLE001
+        print(f"secrets: could not clean pending entries ({type(e).__name__})")
     try:
         shutil.rmtree(data_dir)
     except OSError as e:

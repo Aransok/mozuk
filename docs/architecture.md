@@ -37,7 +37,7 @@ the same relative paths, compressed with zstd.
 ## Backup and restore
 
 `mozuk backup` takes a consistent `VACUUM INTO` snapshot of every database, copies the archive into
-`snapshots/` and runs `restic backup` with the tag `mozuk`. Retention is 7 daily, 4 weekly and 12 monthly snapshots.
+`snapshots/` and runs `restic backup` with the tag `mozuk`. Retention is 7 daily, 4 weekly and 12 monthly snapshots ([`RETENTION`](https://github.com/Aransok/mozuk/blob/main/src/mozuk/backup.py)).
 The default repository is a local folder outside `~/.mozuk`; S3 is an optional backend. The restic
 password and any S3 keys are kept only in the system credential store through `keyring`.
 
@@ -80,8 +80,8 @@ active against a baseline, and corrections. It flags skills that look unused or 
 never changes a skill.
 
 **Monthly report.** `mozuk forge report` writes a numbers-only report from a fixed template, with a
-deny-list check so no text from sessions gets in. Pushing it is guarded: it refuses any remote other
-than the one you configured.
+deny-list check so no text from sessions gets in. It is pushed only with `--push` to a remote you configure
+(`lab_remote`, no default), and any other remote is refused.
 
 **Pattern mining (under way).** `mozuk forge mine` clusters request embeddings with HDBSCAN, checks
 which patterns existing skills already cover, ranks the rest and looks at what good delegation

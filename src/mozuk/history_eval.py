@@ -6,6 +6,7 @@ document (session or chat id) is in the top 5; a location hit also needs a chunk
 line. Output is numbers only: question text never leaves the data folder.
 """
 import json
+import sys
 from pathlib import Path
 
 from mozuk import history_index
@@ -128,7 +129,15 @@ def by_tag(result):
 def run_cli(cfg, mode="hybrid", held=False, judge=None):
     """held: score the held-out queue instead, without its excluded chats, and never name a missed question.
     Held-out also reports answer-recall@5: a Haiku judge checks the top 5 for each question's expected answer."""
-    from mozuk import heldout
+    from mozuk import heldout, models
+    if held and judge is None:  # the judge step of mozuk.models: Haiku unless a preset or [models] judge says else
+        try:
+            judge = models.runner(cfg, "judge")
+            if judge is None:
+                raise models.ModelError("the judge step is off ([models] judge = \"off\"); held-out scoring needs a judge")
+        except models.ModelError as e:
+            print(f"mozuk history eval: {e}", file=sys.stderr)
+            return 2
     data = cfg["data_dir"]
     qs = heldout.as_questions(data) if held else load(data)
     queued = [x["q"] for x in heldout.load(data)]

@@ -47,6 +47,9 @@ def problems(kind, path):
     text = path.read_text(encoding="utf-8")
     if kind == "vault":
         return vaultprop.check_pending(text)
+    if kind == "guide":
+        from mozuk.forge import guide
+        return guide.check(text)
     return check_rule(text) if kind == "rule" else check_agent(text)
 
 

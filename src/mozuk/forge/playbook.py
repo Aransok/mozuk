@@ -18,7 +18,7 @@ import numpy as np
 from .embed import EmbedError, cached
 from .parse import brain_path
 
-# mozuk-lab/src/mozuk/forge/playbook.py -> the claude-playbook folder next to mozuk-lab
+# <repo>/src/mozuk/forge/playbook.py -> the claude-playbook folder next to the repo
 DEFAULT_PLAYBOOK = Path(__file__).resolve().parents[4] / "claude-playbook"
 # kind -> glob under the playbook root. Nothing else in the playbook is ever opened.
 KINDS = {

@@ -3,12 +3,14 @@
 
 A small local model (Ollama) or Haiku rewrites the question into extra keywords: other word forms, the same words in
 the other language (Bulgarian or English) and the user's project names. The caller searches them as one more keyword
-list next to the original query, which is always kept. Off unless [history] expand is "ollama" or "haiku".
+list next to the original query, which is always kept. Off unless the expand step is on ([history] expand or
+[models] expand, see mozuk.models).
 Any failure returns "": a search never waits on, or breaks because of, the model.
 """
 import hashlib
 import json
 import re
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -31,9 +33,16 @@ Question: {question}
 JSON:"""
 
 
+ON = ("ollama", "haiku", "sonnet")  # modes that expand
+
+
 def settings(cfg):
+    """mode: off, ollama, haiku or sonnet, from the expand step of mozuk.models (per-step key; presets leave it)."""
+    from mozuk import models
     h = cfg.get("history", {})
-    return {"mode": h.get("expand", "off"), "model": h.get("expand_model", DEFAULT_MODEL),
+    r = models.resolve(cfg, "expand")
+    mode = r["model"] if r["backend"] == "claude" else r["backend"]
+    return {"mode": mode, "model": r["model"] or DEFAULT_MODEL,
             "projects": h.get("work_projects", []), "url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
 
 
@@ -71,17 +80,26 @@ def _ollama(s, prompt):
 
 
 def _haiku(s, prompt):
-    from mozuk.forge.tags import haiku_runner
-    return haiku_runner(prompt)
+    """Haiku or Sonnet (s["mode"]) through the user's own `claude` CLI."""
+    if s["mode"] == "haiku":
+        from mozuk.forge.tags import haiku_runner
+        return haiku_runner(prompt)
+    from mozuk import models
+    return models.claude_call(s["mode"], prompt)
 
 
 def expand(cfg, query, runner=None):
     """Extra keywords for the query, or "". Answers are cached on disk by (mode, model, query)."""
-    s = settings(cfg)
-    if s["mode"] not in ("ollama", "haiku") or not (query or "").strip():
+    from mozuk import models
+    try:
+        s = settings(cfg)
+    except models.ModelError as e:  # a bad [models] value: said once per call, the search goes on unexpanded
+        print(f"mozuk: {e}; expand off", file=sys.stderr)
+        return ""
+    if s["mode"] not in ON or not (query or "").strip():
         return ""
     path = cache_path(cfg["data_dir"])
-    key = _key(s["mode"], s["model"] if s["mode"] == "ollama" else "haiku", query)
+    key = _key(s["mode"], s["model"], query)
     try:
         cache = json.loads(path.read_text("utf-8")) if path.exists() else {}
     except (OSError, ValueError):

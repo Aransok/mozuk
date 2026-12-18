@@ -64,7 +64,8 @@ def test_stdio_round_trip(env):
     async def run():
         async with Client(params, read_timeout_seconds=60) as c:
             tools = await c.list_tools()
-            assert sorted(t.name for t in tools.tools) == ["mozuk_decisions", "mozuk_get", "mozuk_history", "mozuk_rules"]
+            assert sorted(t.name for t in tools.tools) == ["mozuk_decisions", "mozuk_get", "mozuk_history",
+                                                               "mozuk_recall", "mozuk_rules"]
             res = await c.call_tool("mozuk_rules", {"task": "dockerfile slim base image"})
             return res
 

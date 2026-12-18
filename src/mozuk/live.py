@@ -176,7 +176,11 @@ def embed_pending(cfg, now=None, emb=None, free=None):
                 arr = e.embed_docs([r["text"] for r in rows])
             except (EmbedError, OSError, ConnectionError, RuntimeError, ValueError):
                 return 0
+            from mozuk import history_index as hi
+            if hi.embed_conflict(conn, hi.model_of(e), np.asarray(arr).shape[-1]):
+                return 0  # another model than the stored vectors: the daily sync reports it, a live row stays keyword-only
             with conn:
+                hi.record_embed(conn, hi.model_of(e), np.asarray(arr).shape[-1])
                 for r, v in zip(rows, arr):  # a row the daily sync removed meanwhile gets no vector
                     conn.execute("INSERT OR REPLACE INTO vec(id, hash, v) SELECT id, hash, ? FROM chunk WHERE id = ?",
                                  (np.asarray(v, dtype=np.float32).tobytes(), r["id"]))

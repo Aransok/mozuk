@@ -4,10 +4,12 @@
 Archive layout: <data_dir>/archive/<yyyy>/<mm>/<sid>/<path relative to sid>.zst
 (main file: <sid>/<sid>.jsonl.zst). State lives in the shared index (table `file`).
 """
+import contextlib
 import hashlib
 import json
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -43,6 +45,7 @@ class ArchiveReport:
     bytes_in: int = 0
     bytes_out: int = 0
     scrub_counts: dict = field(default_factory=dict)
+    secrets_queued: int = 0
     skipped_binary: list = field(default_factory=list)
 
 
@@ -299,35 +302,50 @@ def _sessions(projects_root):
             yield pdir.name, sid, main, others
 
 
-def archive_tree(projects_root, data_dir, *, line_transforms=None, zstd_level=3, file_filter=None):
+def archive_tree(projects_root, data_dir, *, line_transforms=None, zstd_level=3, file_filter=None, cfg=None):
     rep = ArchiveReport()
     scrubber = None
     if line_transforms is None:
         scrubber = Scrubber()
         line_transforms = [scrubber]
     arch_root = Path(data_dir) / "archive"
+    from mozuk import scrub as _scrub_mod
+    from mozuk import secrets as _secrets
+    # secret pointers (0.3), off by default: only for the caller's own config and data folder, never a demo, bench or
+    # test folder, so nothing lands in the real keyring that this folder's queue cannot sweep
+    pointers = _secrets.collector_for(cfg, data_dir) if scrubber and cfg is not None else None
+    cap = _scrub_mod.capture(pointers) if pointers else contextlib.nullcontext()
     conn = open_index(data_dir)
     try:
-        ensure_schema(conn)
-        _recover(conn, arch_root)
-        zc = zstandard.ZstdCompressor(level=zstd_level)
-        for project, sid, main, others in _sessions(projects_root):
-            files = ([main] if main else []) + others
-            if file_filter:
-                files = [p for p in files if file_filter(p)]
-            if not files:
-                continue
-            # A folder with no session file (for example memory/) is not a session and its name
-            # repeats in every project, so it is keyed by project to keep archive paths unique.
-            key = sid if main else f"{project}__{sid}"
-            ym = _month(conn, key, main, files[0])
-            for src in files:
-                rel = f"{sid}.jsonl" if src == main else src.relative_to(Path(projects_root) / project / sid).as_posix()
-                base = f"{ym}/{key}/{rel}"
-                fn = _jsonl if src.suffix == ".jsonl" else _whole
-                fn(conn, arch_root, src, key, project, base, line_transforms, zc, rep)
+        with cap:
+            ensure_schema(conn)
+            _recover(conn, arch_root)
+            zc = zstandard.ZstdCompressor(level=zstd_level)
+            for project, sid, main, others in _sessions(projects_root):
+                files = ([main] if main else []) + others
+                if file_filter:
+                    files = [p for p in files if file_filter(p)]
+                if not files:
+                    continue
+                # A folder with no session file (for example memory/) is not a session and its name
+                # repeats in every project, so it is keyed by project to keep archive paths unique.
+                key = sid if main else f"{project}__{sid}"
+                ym = _month(conn, key, main, files[0])
+                if pointers:
+                    pointers.project = project
+                for src in files:
+                    rel = f"{sid}.jsonl" if src == main else src.relative_to(Path(projects_root) / project / sid).as_posix()
+                    base = f"{ym}/{key}/{rel}"
+                    fn = _jsonl if src.suffix == ".jsonl" else _whole
+                    fn(conn, arch_root, src, key, project, base, line_transforms, zc, rep)
     finally:
         conn.close()
+    if pointers:  # after the scrub, outside every line budget: one keyring write per new value, never fatal (R3)
+        rep.secrets_queued = pointers.flush(data_dir)
+        try:
+            _secrets.sweep(data_dir)
+        except Exception as e:  # noqa: BLE001
+            print(f"mozuk: secrets: expiry sweep warning: {type(e).__name__}", file=sys.stderr)
     if scrubber:
         rep.scrub_counts = dict(scrubber.counts)
     _log(arch_root, rep)

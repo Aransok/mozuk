@@ -7,6 +7,27 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.0a3] - 2026-12-18
+
+- Capture (browser extension for claude.ai, opt-in): messages keep their real order and times; a backfill matches existing records by id, then exact text, then start of text, and the host log counts each (`by_id`, `by_fp`, `by_head`); attachment-only messages are stored as `[attachment: name (kind)]` (names only, never file content); deduped archives keep line pointers correct.
+- `mozuk forge report` no longer has a default remote and no longer pushes by default. It writes the numbers-only report locally; it pushes only with `--push` and a `lab_remote` in `config.toml` that matches `origin` (refused otherwise, with the way to configure it). The deny-list scan still runs on write and on push. `--no-push` is gone (not pushing is the default); the scheduled-task XML adds `--push` only when `lab_remote` is set.
+- `mozuk doctor` has a `scrub rules` row: the archive keeps the hash of the scrub rules it was last scrubbed with (`archive/scrub-rules.json`, set by a first archive and by `mozuk archive --rescrub --apply`); when the rules change it warns and suggests `mozuk archive --rescrub`. An archive from before the record shows the same WARN (no record).
+- Opt-in note indexing: `[history] note_files` makes handoff notes written with the Write tool searchable, each with its snapshot date; a note never ranks above chat or a decision, and a disagreement shows a `NOTE CONFLICT` line.
+- `mozuk setup`: one interactive command from install to a healthy `mozuk doctor` (data folder, `cleanupPeriodDays` with backup and diff, rules, plugin and MCP, Ollama and `bge-m3`, archiving the sessions still on disk); asks before every change, `--dry-run` and `--yes`.
+- Safety: archived text cannot give orders (role tags broken, order-like lines marked `[quoted]`); decision lines show date, source and id, `unconfirmed` without your yes; the index records its embedding model and refuses to mix (`mozuk history index --rebuild-vectors`); CI on Python 3.13 and macOS required.
+- `mozuk decisions-md`: a project's decisions as DECISIONS.md (current, and reversed ones with what replaced them); `--write` only over a file Mozuk made.
+- `mozuk why <file>`: why is this file like this, from the decisions that name it, its git commits and the sessions that mention it, newest first.
+
+- `mozuk wrapped` behind `[wrapped] enabled` (off by default): a 1200x630 card of your month or year (sessions, streak, decisions, errors fixed, busiest hour). Counts only; you approve each line and each project name.
+
+- F7: Mozuk survives compaction behind `[f7] enabled` (off by default): a PreCompact hook indexes the session and steers the summary; the handoff after a compact says so.
+- Secret pointers behind `[secrets] enabled` (off by default): scrubbed values park in the OS keyring for `mozuk secrets review`; kept ones show to Claude as a name and a place, never the value.
+- Forge G behind `[forge] guide` (off by default): finds what you liked, rejected and set as rules in your sessions, drafts a short working guide per project, and writes only the lines you approve into that project's CLAUDE.md. Runs weekly by itself.
+- `mozuk demo`: try Mozuk on a bundled synthetic history in its own folder (F6).
+- F4 coverage health behind `[f4] enabled` (off by default).
+- `mozuk ask` behind `[ask] enabled` (off by default): answers from your history with a local Ollama model, citing its sources; uncited answers become "not found"; without Ollama it lists the closest records.
+- Asset vault behind `[assets] enabled` (off by default): `mozuk assets add/find/get/uses/rebuild` and the `mozuk_assets` MCP tool. Parts (wheel, door) and assemblies (bus) with snap points, versions, compressed GLBs (never accepted if triangles are lost); backups keep scripts and skip GLBs.
+
 ## [0.1.0a2] - 2026-12-18
 
 ### Fixed

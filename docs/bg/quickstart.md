@@ -4,7 +4,7 @@ description: "Инсталирай Mozuk, свържи го с Claude Code и т
 
 # Бърз старт
 
-Mozuk v0.1.0a2 е алфа версия, разработвана на Windows. CI минава на Windows, macOS и Linux. Още не е пробвана на истински Mac.
+Mozuk v0.1.0a3 е алфа версия, разработвана на Windows. CI минава на Windows, macOS и Linux. Още не е пробвана на истински Mac.
 
 ## Какво ти трябва
 

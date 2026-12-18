@@ -15,6 +15,7 @@ import zipfile
 import zstandard
 
 from mozuk.archive import _recover, _step, ensure_schema
+from mozuk.capture import blocked
 from mozuk.hook import _take_lock, lock_path
 from mozuk.index_db import open_index
 from mozuk.scrub import scrub_text
@@ -91,8 +92,9 @@ def _conversations(path, budget, key_names, skipped):
                 key_names.update(k for c in items if isinstance(c, dict) for k in c)
 
 
-def _collect(paths, known):
-    """Read every zip before anything is written. Only new records are kept, already compressed."""
+def _collect(paths, known, blocked=frozenset()):
+    """Read every zip before anything is written. Only new records are kept, already compressed. Chats marked
+    "don't save" in the capture extension (blocked) are never archived."""
     zc = zstandard.ZstdCompressor().compressobj()
     chunks, new_keys, convs, msgs, days = [], [], set(), set(), set()
     raw_bytes, budget, skipped = 0, [MAX_TOTAL], {"members": 0, "items": 0}
@@ -113,6 +115,9 @@ def _collect(paths, known):
             found = True
             meta = {k: v for k, v in conv.items() if k != "chat_messages"}
             cid = _id(conv, _key(conv.get("created_at"), conv.get("name")))
+            if cid in blocked:
+                skipped["items"] += 1
+                continue
             convs.add(cid)
             if not conv["chat_messages"]:
                 add(_key(cid), {"source": SOURCE, "type": "conversation", "conversation": meta})
@@ -155,7 +160,7 @@ def run_import(cfg, paths):
             _recover(conn, arch_root, SOURCE)
             known = {r[0] for r in conn.execute("SELECT key FROM claude_ai_record")}
             try:
-                frame, raw_bytes, new_keys, n_convs, n_msgs, days, skipped = _collect(paths, known)
+                frame, raw_bytes, new_keys, n_convs, n_msgs, days, skipped = _collect(paths, known, blocked(data_dir))
             except Refused as e:
                 print(f"mozuk import-claude-ai: refused: {e}; nothing archived", file=sys.stderr)
                 return 1
