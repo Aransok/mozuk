@@ -1,4 +1,5 @@
 mkdocs-material==9.8.2
+mkdocs-rss-plugin==1.20.0
 # Pulled in by mkdocs-material; floors at the first patched versions (certifi emSign roots, idna encode bypass).
 certifi>=2026.10.18
 idna>=3.15

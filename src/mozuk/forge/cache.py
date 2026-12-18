@@ -43,6 +43,11 @@ def write_lock(data_dir, name, digest, dim):
     """models.lock: which model name + digest + dim built the stored vectors."""
     p = Path(data_dir) / "forge" / "models.lock"
     p.parent.mkdir(parents=True, exist_ok=True)
-    lock = json.loads(p.read_text("utf-8")) if p.is_file() else {}
+    try:
+        lock = json.loads(p.read_text("utf-8")) if p.is_file() else {}
+    except (ValueError, UnicodeDecodeError):  # zero-filled or cut off after a crash: rewritten, never fatal
+        lock = {}
+    if not isinstance(lock, dict):
+        lock = {}
     lock[name] = {"digest": digest, "dim": dim}
     p.write_text(json.dumps(lock, indent=2, sort_keys=True), "utf-8")

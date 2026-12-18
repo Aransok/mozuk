@@ -23,7 +23,7 @@ Not for the archive, scrubbing and backup: those need Python 3.11+ and restic. F
 the bge-m3 model and the `forge` extra. Embeddings can run on the CPU.
 
 **Which operating systems are supported?**
-Mozuk is developed on Windows. A fresh install and the full test suite were also run on Linux, and CI runs the tests on Windows and Ubuntu. macOS is not tested yet.
+Mozuk is developed on Windows. CI passes on Windows, macOS and Linux. It has not been tried on a real Mac yet.
 
 **What if a secret gets past the scrubber?**
 The rules are pattern-based (adapted from gitleaks) and live in `src/mozuk/scrub/rules.toml`, so you
@@ -36,5 +36,4 @@ No. Skill usage stats only flag skills that look unused or need an update. Skill
 are not built yet; when they are, a draft reaches your playbook only after you approve it.
 
 **Is it ready to use?**
-Not yet. Phase 1 is built and verified, Forge is in progress, and the first release will be v0.1.
-See the [Roadmap](roadmap.md).
+Yes, as an alpha. The 0.1 alpha is out: see the [release notes](release-0.1.0.md) and the [Roadmap](roadmap.md).

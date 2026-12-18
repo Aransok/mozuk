@@ -14,6 +14,8 @@ def on_page_markdown(markdown, page, config, files):
 
 
 def on_post_build(config):
+    if "/bg/" in config["site_url"]:  # llms.txt stays English: the Bulgarian build (served under /bg/) writes none
+        return
     site = config["site_url"].rstrip("/") + "/"
     index = [f"# {config['site_name']}", "", f"> {config['site_description']}", "", "## Docs", ""]
     full = [f"# {config['site_name']}", "", f"> {config['site_description']}", ""]

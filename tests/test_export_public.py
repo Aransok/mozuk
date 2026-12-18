@@ -97,3 +97,30 @@ def test_public_roadmap_is_the_site_page_with_absolute_links(tmp_path):
     out = (tmp_path / "ROADMAP.md").read_text(encoding="utf-8")
     assert out == ("# Roadmap\n\nAlso on the docs site: https://aransok.github.io/mozuk/roadmap/\n\n"
                    "See [the story](https://aransok.github.io/mozuk/story/) and [docs](https://x.org/a.md).\n")
+
+
+def test_bulgarian_pages_and_bulgarian_build_are_exported():
+    assert ex.allowed("docs/bg/index.md") and ex.allowed("docs/bg/blog/posts/2026-12-17-alpha-is-out.md")
+    assert ex.allowed("mkdocs.bg.yml") and ex.allowed("overrides/home-bg.html")
+
+
+def test_a_draft_blog_post_is_not_exported_and_a_published_one_is():
+    assert ex.is_draft("---\ndate: 2026-12-17\ndraft: true\n---\n# T\n")
+    assert not ex.is_draft("---\ndate: 2026-12-17\n---\n# T\n\ndraft: true in the body does not count\n")
+    assert not ex.is_draft("# no front matter\n")
+    assert ex.POST.match("docs/bg/blog/posts/x.md") and ex.POST.match("docs/blog/posts/x.md")
+    assert not ex.POST.match("docs/blog/index.md")
+
+
+def test_the_export_drops_draft_posts_from_the_tree():
+    tar_names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "docs/blog/posts"], capture_output=True, text=True,
+                               check=True).stdout.split()
+    if not tar_names:
+        pytest.skip("no blog posts in the lab tree yet")
+    drafts = [n for n in tar_names if ex.is_draft((ROOT / n).read_text("utf-8"))]
+    assert drafts, "the lab tree has drafts; the export must leave them out"
+
+
+def test_is_draft_reads_crlf_front_matter():
+    # git archive on Windows (core.autocrlf) writes CRLF; drafts leaked into the export before this.
+    assert ex.is_draft("---\r\ndate: 2026-12-17\r\ndraft: true\r\n---\r\n# T\r\n")

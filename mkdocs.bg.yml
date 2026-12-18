@@ -1,0 +1,49 @@
+# Bulgarian build: same theme, plugins and hooks as mkdocs.yml, its own pages in docs/bg/, served at /bg/.
+# Built with --strict after mkdocs.yml. Untranslated pages link to the English site by absolute URL.
+INHERIT: mkdocs.yml
+site_url: https://aransok.github.io/mozuk/bg/
+docs_dir: docs/bg
+theme:
+  language: bg
+  custom_dir: overrides
+  # Shared with the English site, one level up from /bg/: one copy of the CSS, logo and images.
+  logo: ../assets/brand/mozuk-icon-on-dark.svg
+  favicon: ../assets/brand/favicon.ico
+extra_css:
+  - ../assets/site.css
+extra:
+  alternate:
+    - name: English
+      link: https://aransok.github.io/mozuk/
+      lang: en
+    - name: Български
+      link: https://aransok.github.io/mozuk/bg/
+      lang: bg
+plugins:
+  - search:
+      # Tested in Node on the real Material worker: lang en finds every Cyrillic word on the pages, same as ru and ru+en.
+      # Do NOT add pipeline: [stemmer]: the Russian stemmer breaks Bulgarian forms and English terms.
+      lang: en
+  - blog:
+      blog_dir: blog
+      post_date_format: long
+      categories_allowed: [Версии, Експерименти, Дневник]
+  - rss:
+      match_path: blog/posts/.*
+      use_git: false
+      date_from_meta:
+        as_creation: date
+        default_time: "00:00"
+      categories: [categories]
+nav:
+  - Начало: index.md
+  - Блог: blog/index.md
+  - Хронология: timeline.md
+  - Защо Mozuk: story.md
+  - Бързо начало: quickstart.md
+  - Поверителност: privacy.md
+  - Въпроси: faq.md
+  - Пътна карта: roadmap.md
+  - Архитектура (EN): https://aransok.github.io/mozuk/architecture/
+  - Ръководства (EN): https://aransok.github.io/mozuk/guides/
+  - Версии (EN): https://aransok.github.io/mozuk/changelog/

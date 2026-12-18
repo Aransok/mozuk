@@ -164,3 +164,12 @@
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Timeline (docs/timeline.md, docs/bg/timeline.md) */
+.mz-timeline { position: relative; margin: 32px 0; padding-left: 28px; border-left: 2px solid var(--mz-border); }
+.mz-tl-item { position: relative; margin: 0 0 28px; }
+.mz-tl-item::before { content: ""; position: absolute; left: -36px; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--mz-page); border: 2px solid var(--mz-muted); }
+.mz-tl-item.done::before { background: var(--mz-green); border-color: var(--mz-green); }
+.mz-tl-item time { display: block; font-size: 0.85rem; color: var(--mz-muted); margin-bottom: 2px; }
+.mz-tl-item h3 { margin: 0 0 4px; }
+.mz-tl-item p { margin: 0; }

@@ -35,23 +35,28 @@ That pointed at context, not the model. Mozuk is a bet on that.
 
 ## Testing the bet: an experiment in progress
 
-A reader of that post suggested the right next test: give the models thin task descriptions, the way real work often arrives, and see what closes the gap. So I took 15 hard tasks that had beaten both models before and ran them four ways.
+A reader of that post suggested the right next test: give the models thin task descriptions, the way real work often arrives, and see what closes the gap. So I took 15 hard tasks that had stumped both models before and ran them with different setups. Each setup ran each task once, so these are single runs, not averages.
 
-**First run (15 tasks):**
+**Results (15 tasks, one run each):**
 
 | Setup | Passed |
 |---|---|
-| Opus, no memory | 5 of 15 |
-| Haiku, no memory | 3 of 15 |
-| Haiku with Mozuk | 3 of 15 |
+| Opus, thin brief, no memory | 5 of 15 |
+| Haiku, thin brief, no memory | 3 of 15 |
+| Haiku with Mozuk (agent searches history itself) | 3 of 15 |
+| Haiku with Mozuk, pushed history in the prompt | 5 of 15 |
+| Haiku with Mozuk, task recall on the first prompt | 5 of 15 |
+| Haiku, full brief, no memory (the ceiling) | 13 of 15 |
 
-Memory made no difference. The logs showed why: the agent searched its history in only 3 of 15 sessions, and when it did, it got short fragments of the right session instead of the part that mattered. The memory was there. It just wasn't reaching the model.
+Haiku with memory matched Opus on 5 of 15, one run each. The full brief reaches 13, so most of the remaining gap is detail that the thin brief leaves out and that memory did not supply.
 
-**Second run, partial (the same 11 tasks across every setup):** when the relevant history was pushed into the prompt instead of waiting for the agent to search, Haiku passed 5, Opus 4, and plain Haiku 3.
+What memory missed: on the 8 tasks between 5 and 13, the relevant session reached the model on 4 tasks and the model still failed them. Recall timed out on 2 tasks and scored below the cut-off on 2. A pairwise test (McNemar) does not separate any of these setups from Opus or from plain Haiku. Fifteen tasks is too few for that.
+
+Two things the earlier numbers got wrong, and the report now corrects. The dry check that said task recall reached the model on 15 of 15 tasks tested a different code path from the real run, which reached it on 9 of 15. The agent searched its history in only a few sessions, and when it did, it often got fragments of the right session. Full write-up: `eval/results/2026-12-17-e14-thin-brief-stage2.md`.
 
 All of this runs on one laptop: a consumer gaming laptop, three sessions at a time, in the evenings and before work. That is why the runs come in pieces. It takes longer, but we are getting there.
 
-That is a difference of one or two tasks, so I am not calling it a result. It is a direction. The next run tests **task recall**: on the first prompt of a session, Mozuk injects one connected stretch of the right earlier session. In a dry check it reached the model on 15 of 15 tasks, against 2 of 15 before. Whether that turns into more passed tasks is what the run will show. I will publish the numbers either way, here.
+That is a small difference, so it is a direction, not a result. The next step is to log the full size of each recalled session and to test on fresh tasks. I will publish the numbers either way, here.
 
 ## Honest limits
 

@@ -7,6 +7,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.0a2] - 2026-12-18
+
+### Fixed
+
+- A damaged `models.lock` (for example zero-filled after a crash) made every new search query fail with `JSONDecodeError` in `mozuk_history` and auto-recall. The file is now rewritten instead.
+
+### Changed
+
+- CI runs on Python 3.11, 3.12 and 3.13, and macOS is a required job.
+- Docs: launch post and "The first 24 hours after the alpha" on the blog (English and Bulgarian).
+
 ## [0.1.0a1] - 2026-12-17
 
 Alpha: tested on Windows and Linux (fresh install and full suite). macOS is untested.
