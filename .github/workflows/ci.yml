@@ -46,7 +46,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -e ".[dev,forge,bench]"
+      - run: python -m pip install -e ".[dev,forge,bench]" pytest-timeout
+      # CI has no logged-in user to answer the macOS Keychain prompt, so keyring calls waited forever.
+      # The fail backend makes them raise at once; Mozuk already falls back to its key file.
+      - if: runner.os == 'macOS'
+        run: echo "PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring" >> "$GITHUB_ENV"
       # --with-deps installs system packages; Windows has none to install and the step hung there
       - if: runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
@@ -54,7 +58,8 @@ jobs:
       - if: runner.os != 'Linux'
         run: python -m playwright install chromium
         timeout-minutes: 8
-      - run: python -m pytest -n auto -m "not timing and not needs_ollama and not needs_gpu and not needs_network"
+      # --timeout makes a hang fail with the test's name and a stack dump instead of hanging until the job timeout
+      - run: python -m pytest -n auto --timeout=180 --timeout-method=thread -m "not timing and not needs_ollama and not needs_gpu and not needs_network"
       - run: python -m pytest -m "timing and not needs_ollama and not needs_gpu and not needs_network"
         timeout-minutes: 10
         env:
