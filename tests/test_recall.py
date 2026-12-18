@@ -19,7 +19,8 @@ def _on(tmp_path, **f5):
     data = tmp_path / "data"
     recall.index_file(data).parent.mkdir(parents=True, exist_ok=True)
     recall.index_file(data).touch()
-    return {"data_dir": data, "f5": {**ON, **f5}}
+    # a slow CI runner must not turn these into "slow" skips; only the deadline test sets its own max_ms
+    return {"data_dir": data, "f5": {**ON, "max_ms": 30000, **f5}}
 
 
 def _hit(i, text="the router hook fix", **kw):

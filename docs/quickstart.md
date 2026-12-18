@@ -16,9 +16,11 @@ Mozuk v0.1.0a3 is an alpha, developed on Windows. CI passes on Windows, macOS an
 ## One command
 
 ```bash
-uv tool install git+https://github.com/Aransok/mozuk
+uv tool install mozuk
 mozuk setup
 ```
+
+Prefer pip? `pip install mozuk` works too (Python 3.11+).
 
 `mozuk setup` goes through the steps below in one run and asks before every change; the default answer is No.
 `mozuk setup --dry-run` shows the whole plan and changes nothing; `mozuk setup --yes` answers yes to everything, for
@@ -30,7 +32,7 @@ A rerun skips what is already set.
 
 1. Install the program:
    ```bash
-   uv tool install git+https://github.com/Aransok/mozuk
+   uv tool install mozuk
    ```
 2. Connect it to Claude Code. The plugin adds the hooks (archive and handoff at session start, the live index after
    each turn); the MCP server gives Claude the `mozuk_history` tool.
@@ -108,7 +110,7 @@ mozuk restore --to <empty-folder>
 Forge needs the `forge` extra and a local Ollama with `bge-m3`:
 
 ```bash
-uv tool install "mozuk[forge] @ git+https://github.com/Aransok/mozuk"
+uv tool install "mozuk[forge]"
 ollama pull bge-m3
 mozuk forge status
 ```

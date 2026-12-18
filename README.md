@@ -75,9 +75,11 @@ Everything runs on your machine. See [Privacy](#privacy).
 Two commands:
 
 ```bash
-uv tool install git+https://github.com/Aransok/mozuk
+uv tool install mozuk
 mozuk setup
 ```
+
+Prefer pip? `pip install mozuk` works too (Python 3.11+).
 
 `mozuk setup` walks through every step and asks before each change (`--dry-run` shows the plan and changes nothing,
 `--yes` answers yes for scripted installs): where the data folder lives, Claude Code's `cleanupPeriodDays` (Claude
@@ -151,7 +153,7 @@ Turn it on by adding `rerank_url = "http://127.0.0.1:8799"` under `[history]` in
 
 ## How Mozuk differs from built-in or pack-based session memory
 
-Compared with [ECC](https://github.com/affaan-m/ECC)'s session memory:
+Compared with the session memory in [ECC](https://github.com/affaan-m/ECC) (affaan-m's agent harness for Claude Code, Codex and Cursor):
 
 1. Capture: ECC's `/save-session` writes a summary when you run it. Mozuk archives every transcript on its own, so nothing depends on remembering to save.
 2. Recall: ECC's vault and `/resume-session` read only what was written on purpose. Mozuk searches the raw history by keyword and local embeddings, and marks weak matches as weak.
@@ -204,7 +206,7 @@ Measured on the author's own archive and test runs. Counts are rounded and aggre
 
 - F5 auto-recall (built on `next`, not in 0.1): p95 349 ms in one warm session, 19 cue prompts. The 300 ms gate is not met, so it stays off by default for 0.2.[^6]
 - History search, alpha: 42 of 45 answers correct (93%, hand-graded) when the answer was in the tool output; Sonnet answering from `mozuk_history` on 50 saved searches.[^5]
-- No invented facts on 0 of 20 held-out questions that have no answer in the history (English and Bulgarian), run once.[^5]
+- 0 invented answers on 20 held-out questions that have no answer in the history (English and Bulgarian), run once.[^5]
 - Real-world scale: ~900 sessions and ~360 subagent runs; ~4.7 GB of transcripts kept in a ~1.0 GB archive (~4.8x smaller).[^1]
 - Secret scrubbing: 20 of 20 planted secrets replaced, no false positives on normal transcripts.[^2]
 - Delegation linking: 354 of 354 completed subagent runs linked to their prompt and report; nothing guessed.[^2]
@@ -290,7 +292,7 @@ history index needs Ollama with the bge-m3 model; embeddings can run on the CPU.
 reranker needs an NVIDIA GPU. Forge also needs the `forge` extra.
 
 **Which operating systems are supported?**
-Mozuk is developed on Windows. A fresh install and the full test suite were also run on Linux, and CI runs the tests on Windows and Ubuntu. macOS is not tested yet.
+Mozuk is developed on Windows. A fresh install and the full test suite were also run on Linux, and CI runs the tests on Windows, macOS and Linux (Ubuntu). macOS is not tested yet.
 
 **What if a secret gets past the scrubber?**
 The rules are pattern-based (adapted from gitleaks) and live in `src/mozuk/scrub/rules.toml`,

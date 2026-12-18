@@ -17,8 +17,9 @@ Mozuk v0.1.0a3 е алфа версия, разработвана на Windows. 
 
 1. Инсталирай програмата:
    ```bash
-   uv tool install git+https://github.com/Aransok/mozuk
+   uv tool install mozuk
    ```
+   С pip: `pip install mozuk` (Python 3.11+).
 2. Свържи я с Claude Code. Plugin-ът добавя hook-овете (архив и предаване в началото на сесията, живия индекс след
    всеки ход). MCP сървърът дава на Claude инструмента `mozuk_history`.
    ```bash
@@ -83,7 +84,7 @@ mozuk restore --to <empty-folder>
 Forge иска допълнението `forge` и локален Ollama с `bge-m3`:
 
 ```bash
-uv tool install "mozuk[forge] @ git+https://github.com/Aransok/mozuk"
+uv tool install "mozuk[forge]"
 ollama pull bge-m3
 mozuk forge status
 ```

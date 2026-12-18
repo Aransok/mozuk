@@ -20,7 +20,7 @@ hide:
 </div>
 
 ```bash
-uv tool install git+https://github.com/Aransok/mozuk
+uv tool install mozuk
 mozuk doctor
 mozuk archive
 ollama pull bge-m3
