@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Aransok/mozuk",
+  "title": "Mozuk",
+  "description": "Claude Code memory: local, offline search of your past sessions, decisions and fixes over MCP.",
+  "version": "0.1.0a4",
+  "repository": {
+    "url": "https://github.com/Aransok/mozuk",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mozuk",
+      "version": "0.1.0a4",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

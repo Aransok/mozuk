@@ -14,7 +14,7 @@
   <b>Mozuk is an offline memory for Claude Code: it keeps every session on your own disk, scrubbed of secrets, lets Claude search it through an MCP server, and tells each new session where you left off.</b>
 </p>
 
-<p align="center"><b>Alpha (v0.1.0a3, 18 December 2026).</b> Tested on Windows and Linux (fresh install and full suite). macOS is untested. Something broke? <a href="https://github.com/Aransok/mozuk/issues/new/choose"><b>Report a bug</b></a>. See the <a href="CHANGELOG.md">changelog</a>.</p>
+<p align="center"><b>Alpha (v0.1.0a4, 18 December 2026).</b> Tested on Windows and Linux (fresh install and full suite). macOS is untested. Something broke? <a href="https://github.com/Aransok/mozuk/issues/new/choose"><b>Report a bug</b></a>. See the <a href="CHANGELOG.md">changelog</a>.</p>
 
 <p align="center">
   <a href="https://github.com/Aransok/mozuk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Aransok/mozuk/actions/workflows/ci.yml/badge.svg"></a>

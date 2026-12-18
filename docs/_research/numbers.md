@@ -132,3 +132,24 @@ Synthetic demo sessions in an isolated home, Windows 11, no `--ignore-ram`. Not 
 - 19 cue prompts in the percentiles (the first one is set aside): p50 323 ms, p95 349 ms, max 358 ms.
 - Of all 20 prompts: 5 got recalled history, 14 were skipped as too slow, 1 matched too weakly.
 - Gate: p95 300 ms. Not met. F5 is not in 0.1 and stays off by default for 0.2.
+
+## E14 thin-brief test (2026-12-16 and 2026-12-17)
+
+Counts only; task text and the per-task hidden tests stay in the local eval folder. 15 hard tasks, one run per task per
+arm, pass = the hidden tests pass. S1 = `eval/results/2026-12-16-e14-thin-brief.md`. S2 = `eval/results/2026-12-17-e14-thin-brief-stage2.md`.
+T-HM = Mozuk MCP tools plus the shipped history-first rule only (no handoff, no auto-recall).
+
+| Number | Meaning | Source (file and key or line) |
+|-|-|-|
+| 3 of 15 (20%) | Haiku alone (T-H) | S2 line 13 |
+| 5 of 15 (33%) | Opus alone (T-O) | S2 line 14 |
+| 3 of 15 (20%) | Haiku with Mozuk (T-HM), the shipped tools and rule; the agent searched its history in only 3 of 15 sessions | S2 line 15; S1 line 13 |
+| 13 of 15 (87%) | Haiku given the full brief, no memory (F-H): the ceiling for every memory arm | S2 line 16 |
+| 4 of 15 (27%) | Haiku with Mozuk on a later main build, shipped rule (T-HM-main) | S2 line 17 |
+| 4 of 15 (27%) | Same build with a candidate rule (T-HM-rule); not shipped | S2 line 18 |
+| 5 of 15 (33%) | EXPERIMENTAL, NOT SHIPPED: Haiku with F5 hits pushed into the prompt, weak and below-threshold filters off (T-HM-push) | S2 line 19 |
+| 5 of 15 (33%) | EXPERIMENTAL, NOT RELEASED: Haiku with task recall (T-HM-task), an unreleased `fix/task-recall` build; recall injected on 9 of 15 tasks | S2 line 20 |
+| p = 1.000 | McNemar, T-HM-push vs Opus (T-O): 2 tasks only push passed, 2 only Opus passed; too few to call either way | S2 line 39 |
+
+Do not present the 5 of 15 results as Mozuk's result: the shipped Mozuk arms scored 3 of 15 (T-HM) and 4 of 15 (T-HM-main).
+A figure "on the same 11 tasks" (Haiku 5, Opus 4) appeared in a 17 December draft reply; no E14 report contains it, so it is not used here.

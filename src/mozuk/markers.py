@@ -21,6 +21,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -37,6 +38,30 @@ SKIP_PARTS = (("cloud", "clones"),)  # git clones of the user's own repos: not M
 MAX_FILE = 200 << 20
 
 
+KEYRING_WAIT = 10  # seconds. A locked macOS Keychain can wait for a click that never comes (headless, ssh, CI).
+
+
+def _keyring(op, *args):
+    """keyring.<op>(*args), but never longer than KEYRING_WAIT: on timeout raise TimeoutError, so callers fall back to the key file."""
+    box = {}
+
+    def run():
+        try:
+            import keyring
+            box["v"] = getattr(keyring, op)(*args)
+        except BaseException as e:  # noqa: BLE001 - handed to the caller below
+            box["e"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(KEYRING_WAIT)
+    if t.is_alive():
+        raise TimeoutError(f"keyring {op} did not answer in {KEYRING_WAIT} s")
+    if "e" in box:
+        raise box["e"]
+    return box.get("v")
+
+
 def key_file(data_dir, pending=False):
     return Path(data_dir) / ("marker.key.pending" if pending else "marker.key")
 
@@ -49,8 +74,7 @@ def _data_dir():
 def _get(name, data_dir):
     """Key bytes from the keyring, else from the key file, else None. Never raises."""
     try:
-        import keyring
-        v = keyring.get_password(SERVICE, name)
+        v = _keyring("get_password", SERVICE, name)
         if v:
             return bytes.fromhex(v)
     except Exception:  # noqa: BLE001 - no backend, locked, bad value: try the file
@@ -91,8 +115,7 @@ def _user_only(path):
 def _put(name, key, data_dir):
     """Store under name: keyring first, else a user-only key file. Returns where it went."""
     try:
-        import keyring
-        keyring.set_password(SERVICE, name, key.hex())
+        _keyring("set_password", SERVICE, name, key.hex())
         if _get(name, data_dir) == key:
             return "keyring"
     except Exception:  # noqa: BLE001
@@ -110,8 +133,7 @@ def _put(name, key, data_dir):
 
 def _drop(name, data_dir):
     try:
-        import keyring
-        keyring.delete_password(SERVICE, name)
+        _keyring("delete_password", SERVICE, name)
     except Exception:  # noqa: BLE001
         pass
     key_file(data_dir, name == PENDING_NAME).unlink(missing_ok=True)

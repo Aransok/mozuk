@@ -586,6 +586,8 @@ def main(argv=None):
     hc.add_argument("--since", help="only commits since this date (git --since)")
     hc.add_argument("--scheduled", action="store_true", help="the weekly job: login check, fetch, archive, one log line")
     sub.add_parser("report", help="local counts this week vs last week (F3, F2, handoff); no content")
+    sub.add_parser("mcp", help="start the MCP server on stdio (the same server as the mozuk-mcp command)",
+                    description="Start the Mozuk MCP server on stdio, the same server as the mozuk-mcp command.")
     sp = sub.add_parser("secrets", help="0.3 secret pointers ([secrets] enabled): review parked secrets; never prints a value")
     sp.add_argument("secrets_cmd", choices=["review", "list"])
     mm = sub.add_parser("migrate-markers", help="rewrite old plain-hash secret markers with the keyed hash (dry run "
@@ -621,6 +623,10 @@ def main(argv=None):
         from .capture import host
         return host.main()
     args = p.parse_args(argv)
+    if args.cmd == "mcp":
+        from . import mcp_server  # imported only here: the other commands do not need the MCP stack
+        mcp_server.main()
+        return 0
     if args.cmd == "capture":
         from .capture import install
         return install.run(load_config(), args.extension_id or install.EXTENSION_ID)

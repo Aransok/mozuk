@@ -3,6 +3,7 @@ import hashlib
 import json
 import sqlite3
 import sys
+import time
 
 import pytest
 import zstandard
@@ -219,3 +220,23 @@ def test_verify_reports_state_key_query_doctor_and_snapshot(data, fake_keyring, 
     out = capsys.readouterr().out
     assert "3 files migrated" in out and "1 hits" in out and "doctor, markers:    OK" in out and "ab12cd34" in out
     assert out.strip().endswith("all OK")
+
+
+def test_a_keyring_that_never_answers_falls_back_to_the_key_file(tmp_path, monkeypatch):
+    """A locked macOS Keychain waits for a click that never comes; Mozuk must not wait with it (macOS CI hang, 2026-12-18)."""
+    import threading
+    stuck = threading.Event()
+
+    class Stuck:
+        def get_password(self, *a):
+            stuck.wait(30)
+
+        set_password = delete_password = get_password
+
+    monkeypatch.setitem(sys.modules, "keyring", Stuck())
+    monkeypatch.setattr(markers, "KEYRING_WAIT", 0.2)
+    t0 = time.monotonic()
+    assert markers.ensure_fresh_key(tmp_path) == "key file"
+    assert markers._get(markers.KEY_NAME, tmp_path) is not None
+    assert time.monotonic() - t0 < 5
+    stuck.set()

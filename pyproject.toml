@@ -1,6 +1,6 @@
 [project]
 name = "mozuk"
-version = "0.1.0a3"
+version = "0.1.0a4"
 description = "Claude Code memory: local, offline search of your past sessions, decisions and fixes, as an MCP server. Open source."
 keywords = ["claude-code", "memory", "mcp", "mcp-server", "local-first", "offline", "sqlite", "ollama", "llm", "ai-memory"]
 requires-python = ">=3.11"
@@ -15,7 +15,7 @@ Source = "https://github.com/Aransok/mozuk"
 Issues = "https://github.com/Aransok/mozuk/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-xdist>=3.5", "ruff==0.17.6"]
+dev = ["pytest>=8", "pytest-xdist>=3.5", "pytest-timeout>=2.3", "ruff==0.17.6"]
 forge = ["scikit-learn>=1.3", "pyflakes>=3.2"]
 bench = ["fastapi>=0.110", "uvicorn>=0.29", "pytest>=8", "playwright>=1.40"]
 
@@ -38,6 +38,7 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+timeout = 300  # a hung test fails with its name instead of eating the CI job's whole time limit
 markers = [
     "needs_ollama: talks to a real local Ollama server (skipped in CI)",
     "needs_gpu: reads a real GPU (skipped in CI)",

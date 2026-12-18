@@ -4,7 +4,7 @@ description: "Install Mozuk, connect it to Claude Code and search your past sess
 
 # Quickstart
 
-Mozuk v0.1.0a3 is an alpha, developed on Windows. CI passes on Windows, macOS and Linux. It has not been tried on a real Mac yet.
+Mozuk v0.1.0a4 is an alpha, developed on Windows. CI passes on Windows, macOS and Linux. It has not been tried on a real Mac yet.
 
 ## What you need
 

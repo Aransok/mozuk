@@ -41,7 +41,7 @@ theme:
     - content.code.copy
 
 extra:
-  version: "0.1.0a3" # shown in the homepage structured data; bump with the release
+  version: "0.1.0a4" # shown in the homepage structured data; bump with the release
   alternate:
     - name: English
       link: https://aransok.github.io/mozuk/

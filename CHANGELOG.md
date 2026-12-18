@@ -7,6 +7,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.0a4] - 2026-12-18
+
+- `mozuk mcp` starts the MCP server on stdio, the same server as `mozuk-mcp` (which keeps working). It is the launch command for the official MCP Registry entry (`server.json`, `uvx mozuk mcp`).
+- A locked OS keyring (a macOS Keychain waiting for a click) no longer stalls Mozuk: key lookups give up after 10 s and use the key file in the data folder. The 10 s timeout is untested on a real Mac: the public CI sets keyring's fail backend on macOS, so it does not exercise it.
+
 ## [0.1.0a3] - 2026-12-18
 
 - Capture (browser extension for claude.ai, opt-in): messages keep their real order and times; a backfill matches existing records by id, then exact text, then start of text, and the host log counts each (`by_id`, `by_fp`, `by_head`); attachment-only messages are stored as `[attachment: name (kind)]` (names only, never file content); deduped archives keep line pointers correct.
