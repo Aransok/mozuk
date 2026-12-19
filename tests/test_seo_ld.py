@@ -44,3 +44,18 @@ def test_home_pages_lead_with_claude_code_memory_and_fit_the_snippet():
     assert "Claude Code" in bg["seo_title"] and "Claude Code" in bg["description"]
     for page in (en, bg):
         assert len(page["description"]) <= 155 and len(page["seo_title"]) <= 70
+
+
+def test_badge_and_footer_read_the_one_site_version():
+    """The homepage badge (EN, BG) and the footer once said 0.1.0a1 three releases later: no literal version there."""
+    sys.path.insert(0, str(ROOT / "overrides"))
+    import version_hook
+    for page in ("home.html", "home-bg.html"):
+        text = (ROOT / "overrides" / page).read_text("utf-8")
+        assert "{{ config.extra.version }}" in text and not re.search(r"\d+\.\d+\.\d+a\d", text)
+    yml = (ROOT / "mkdocs.yml").read_text("utf-8")
+    copyright = re.search(r"^copyright: >-\n((?:  .*\n)+)", yml.replace("\r\n", "\n"), flags=re.M).group(1)
+    assert "{version}" in copyright and not re.search(r"\d+\.\d+\.\d+a\d", copyright)
+    assert "overrides/version_hook.py" in yml
+    cfg = version_hook.on_config({"copyright": "Alpha {version} |", "extra": {"version": "9.9.9a9"}})
+    assert cfg["copyright"] == "Alpha 9.9.9a9 |"

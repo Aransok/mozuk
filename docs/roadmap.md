@@ -1,5 +1,5 @@
 ---
-description: "Mozuk roadmap: what ships in 0.1 alpha, 0.2 (one-command setup, a demo dataset, note indexing, error to fix memory), 0.3 (ChatGPT, Codex and Cursor history) and 1.0."
+description: "Mozuk roadmap: what ships in 0.1 alpha, 0.2 (error to fix memory, a demo dataset, note indexing; setup shipped in 0.1.0a3), 0.3 (ChatGPT, Codex and Cursor history) and 1.0."
 ---
 
 # Roadmap
@@ -19,6 +19,8 @@ Out today. What you get:
 - Honest-mode rules for Claude Code (on by default, `mozuk install --no-honest` turns them off)
 - Works offline: SQLite FTS5 plus bge-m3 through Ollama, or keyword-only without Ollama
 
+Shipped in 0.1.0a3 (18 Dec 2026): `mozuk setup`, one interactive command from install to a healthy `mozuk doctor`. It asks before every change.
+
 Fixed since the alpha: the free-RAM check crashed on macOS; it now reads `vm_stat`.
 
 ## Next: 0.1.x fixes
@@ -36,16 +38,15 @@ Fixed since the alpha: the free-RAM check crashed on macOS; it now reads `vm_sta
 
 ## 0.2 "Claude Code remembers" (target: early January 2027)
 
-- `mozuk setup`: one command from install to a working setup, and it asks before every change
+- **Error to fix memory**: "you saw this error before, the fix was X", with the project and the date. On by default
+  only if it passes its one test on a sealed set of errors it has never seen
 - `mozuk demo` with a built-in demo dataset, so you can try it without your own history
 - **Note indexing** (opt-in): handoff notes such as HANDOFF.md become searchable, with the date they were captured;
   a note never outranks a decision you confirmed
-- **Error to fix memory**: "you saw this error before, the fix was X", with the project and the date. On by default
-  only if it passes its one test on a sealed set of errors it has never seen
 - Task recall that actually fires in Claude Code, fast enough to stay on
 - **claude.ai chats in true order** (browser capture, done): every message keeps claude.ai's own id and time, so a saved chat reads in the order it happened, with no duplicates. A file sent alone shows as an "[attachment: name]" line, never the file
 
-If setup, the demo or the error memory is not ready, the release waits rather than shipping without it.
+If the demo or the error memory is not ready, the release waits rather than shipping without it.
 
 ## 0.3 "More of your history" (target: Tue 16 Feb 2027)
 

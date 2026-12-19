@@ -4,7 +4,7 @@ site_url: https://aransok.github.io/mozuk/
 repo_url: https://github.com/Aransok/mozuk
 repo_name: Aransok/mozuk
 copyright: >-
-  AGPL-3.0-or-later | Alpha 0.1.0a1 |
+  AGPL-3.0-or-later | Alpha {version} |
   <a href="https://github.com/Aransok/mozuk/issues/new">Report a bug</a>
 
 exclude_docs: |
@@ -41,7 +41,7 @@ theme:
     - content.code.copy
 
 extra:
-  version: "0.1.0a4" # shown in the homepage structured data; bump with the release
+  version: "0.1.0a4" # the one site version: structured data, homepage badge, footer; bump with the release
   alternate:
     - name: English
       link: https://aransok.github.io/mozuk/
@@ -58,6 +58,7 @@ extra_css:
   - assets/site.css
 
 hooks:
+  - overrides/version_hook.py # footer copyright gets extra.version
   - overrides/llms_hook.py
   - overrides/i18n_hook.py # EN / БГ switcher and hreflang point at the same page in the other language
   - overrides/faq_ld.py # FAQPage structured data from faq.md, same wording
