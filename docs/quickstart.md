@@ -94,7 +94,13 @@ for as long as this setting allows. Sessions Mozuk has archived are kept whateve
 (30 to 90 days) is fine while archiving runs. `mozuk setup` asks for a number of days (`y` keeps 3650, `n` skips), and
 `mozuk doctor --fix-cleanup` shows the same warning.
 
-**Back up.** The first `mozuk backup` creates the restic password entry in your credential store.
+**Back up.** Backups need [restic](https://restic.net/) (optional):
+
+- **Windows** `winget install restic.restic`
+- **macOS** `brew install restic`
+- **Linux** `sudo apt install restic` (Debian, Ubuntu)
+
+The first `mozuk backup` creates the restic password entry in your credential store.
 Each run snapshots the databases and the archive into an encrypted restic repository, a local
 folder by default.
 

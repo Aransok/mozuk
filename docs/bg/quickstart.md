@@ -69,7 +69,13 @@ Mozuk е архивирал, се пазят независимо от стой�
 архивирането работи. `mozuk setup` пита за брой дни (`y` оставя 3650, `n` пропуска), а `mozuk doctor --fix-cleanup`
 показва същото предупреждение.
 
-**Backup.** Първото `mozuk backup` създава паролата за restic в хранилището ти за пароли.
+**Backup.** За резервни копия трябва [restic](https://restic.net/) (по желание):
+
+- **Windows** `winget install restic.restic`
+- **macOS** `brew install restic`
+- **Linux** `sudo apt install restic` (Debian, Ubuntu)
+
+Първото `mozuk backup` създава паролата за restic в хранилището ти за пароли.
 Всяко пускане прави snapshot на базите данни и архива в криптирано restic хранилище, по подразбиране
 локална папка.
 
