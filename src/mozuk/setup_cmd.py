@@ -75,6 +75,16 @@ class Setup:
             return True
         return str(self.ask(f"  {question} [y/N] ")).strip().lower() in ("y", "yes")
 
+    def answer(self, question):
+        """Like confirm, but returns the typed text ("y", "n" or a number of days); the question carries its own hint."""
+        if self.dry:
+            self.out(f"  (dry run) would ask: {question}")
+            return "n"
+        if self.yes:
+            self.out(f"  {question} yes (--yes)")
+            return "y"
+        return str(self.ask(f"  {question}")).strip()
+
     def status(self, step, state):
         if state.startswith("failed"):
             self.failed = True
@@ -116,8 +126,7 @@ class Setup:
             said.append(line)
             self.out("  " + line.replace("\n", "\n  "))
 
-        code = coverage.fix_cleanup(cfg, ask=lambda q: "y" if self.confirm(q.replace(" [y/N] ", "").strip()) else "n",
-                                    out=out, gated=False)
+        code = coverage.fix_cleanup(cfg, ask=lambda q: self.answer(q.strip()), out=out, gated=False)
         last = said[-1] if said else ""
         if code:
             self.status("cleanupPeriodDays", f'failed: {last} - run by hand: set "cleanupPeriodDays": '

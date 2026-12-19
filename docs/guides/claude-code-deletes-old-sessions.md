@@ -32,6 +32,8 @@ That is about ten years. The official pages state the default and the minimum bu
 
 The trade-off is disk space and privacy. Transcripts contain everything you typed and everything tools printed, including file contents and sometimes secrets. Keeping them for years means keeping that for years.
 
+Claude Code's own session files stay unscrubbed, so a token pasted by mistake can sit there in plain text for as long as this setting allows. Sessions Mozuk has archived are kept whatever the value is, so a shorter value (30 to 90 days) is fine while archiving runs. `mozuk setup` asks for a number of days; `y` keeps 3650 and `n` skips.
+
 ## Keep a copy outside Claude Code's control
 
 Raising the number protects you from the cleanup. It does not protect you from a disk failure, a reinstall, or a settings file that gets reset. If the history matters, keep a second copy:

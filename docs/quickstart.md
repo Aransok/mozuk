@@ -89,6 +89,10 @@ runs it in the background. `--since YYYY-MM-DD` limits a run to files changed on
 
 **Keep old sessions.** Claude Code deletes transcripts after `cleanupPeriodDays` ([30 by default](https://docs.claude.com/en/docs/claude-code/settings)). `mozuk doctor`
 warns when it is low; set `"cleanupPeriodDays": 3650` in `~/.claude/settings.json`.
+**Warning:** Claude Code's own session files stay unscrubbed, so a token pasted by mistake can sit there in plain text
+for as long as this setting allows. Sessions Mozuk has archived are kept whatever the value is, so a shorter value
+(30 to 90 days) is fine while archiving runs. `mozuk setup` asks for a number of days (`y` keeps 3650, `n` skips), and
+`mozuk doctor --fix-cleanup` shows the same warning.
 
 **Back up.** The first `mozuk backup` creates the restic password entry in your credential store.
 Each run snapshots the databases and the archive into an encrypted restic repository, a local

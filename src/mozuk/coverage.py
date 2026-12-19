@@ -190,6 +190,33 @@ def mark_shown(cfg, now):
     m.touch()
 
 
+CLEANUP_WARNING = ("Claude Code's own session files stay unscrubbed, so a token pasted by mistake can sit there in plain "
+                   "text for as long as this setting allows. Sessions Mozuk has archived are kept whatever the value "
+                   "is, so a shorter value (30 to 90 days) is fine while archiving runs.")
+
+
+def parse_days(answer):
+    """y/yes -> RAISE_TO; n/no/blank -> None (skip); a whole number above 0 -> that many days; else ValueError."""
+    a = str(answer).strip().lower()
+    if a in ("y", "yes"):
+        return RAISE_TO
+    if a in ("", "n", "no"):
+        return None
+    if a.isascii() and a.isdigit() and int(a) > 0:
+        return int(a)
+    raise ValueError(answer)
+
+
+def _new_settings(data, days):
+    return json.dumps(dict(data, cleanupPeriodDays=days), indent=2, ensure_ascii=False) + "\n"
+
+
+def _diff(path, old_text, new_text):
+    diff = difflib.unified_diff(old_text.splitlines(keepends=True), new_text.splitlines(keepends=True),
+                                fromfile=str(path), tofile=str(path) + " (new)")
+    return "".join(diff).rstrip("\n")
+
+
 def fix_cleanup(cfg, ask=input, out=print, gated=True):
     """R6: show the diff that raises the user-level cleanupPeriodDays, apply it only after a yes, backup copy first.
     User level only (Doan, 14 Dec). A file that is not plain JSON (comments) or unreadable is left alone.
@@ -215,20 +242,35 @@ def fix_cleanup(cfg, ask=input, out=print, gated=True):
     if isinstance(current, int) and not isinstance(current, bool) and current >= RAISE_TO:
         out(f"nothing to change: cleanupPeriodDays is {current}")
         return 0
-    new = dict(data, cleanupPeriodDays=RAISE_TO)
-    new_text = json.dumps(new, indent=2, ensure_ascii=False) + "\n"
-    diff = difflib.unified_diff(old_text.splitlines(keepends=True), new_text.splitlines(keepends=True),
-                                fromfile=str(path), tofile=str(path) + " (new)")
-    out("".join(diff).rstrip("\n"))
-    answer = ask(f"Raise cleanupPeriodDays to {RAISE_TO} so Claude Code keeps sessions longer? [y/N] ")
-    if str(answer).strip().lower() not in ("y", "yes"):
+    new_text = _new_settings(data, RAISE_TO)
+    out(_diff(path, old_text, new_text))
+    out(CLEANUP_WARNING)
+    days = None
+    for _ in range(3):
+        answer = ask(f"Set cleanupPeriodDays: y = {RAISE_TO} (about 10 years), n = skip, or a number of days such as 90? "
+                     "[y/N/days] ")
+        try:
+            days = parse_days(answer)
+            break
+        except ValueError:
+            out(f"{str(answer).strip()!r} is not y, n or a whole number of days above 0.")
+    if days is None:
         out("not changed")
         return 0
+    if days < DEFAULT_CLEANUP:
+        out(f"warning: {days} days is below Claude Code's own default of {DEFAULT_CLEANUP}. Sessions Mozuk has not "
+            f"archived yet are deleted after {days} days.")
+    if days == current:
+        out(f"nothing to change: cleanupPeriodDays is {current}")
+        return 0
+    if days != RAISE_TO:
+        new_text = _new_settings(data, days)
+        out(_diff(path, old_text, new_text))
     if path.exists():
         backup = path.with_name(path.name + ".bak")
         shutil.copy2(path, backup)
         out(f"backup: {backup}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new_text, encoding="utf-8")
-    out(f"cleanupPeriodDays set to {RAISE_TO}")
+    out(f"cleanupPeriodDays set to {days}")
     return 0

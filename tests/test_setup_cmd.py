@@ -200,3 +200,42 @@ def test_yes_or_no_typed_at_the_folder_prompt_keeps_the_default(home):
         s, said = make(home, answers=[typed] + ["n"] * 20)
         s.main()
         assert not (home / ".mozuk" / "config.toml").exists()
+
+
+def _setup_with(home, reply_to_cleanup):
+    said = []
+
+    def ask(q):
+        if "cleanupPeriodDays" in q:
+            said.append("ASK " + q)
+            return reply_to_cleanup
+        return "" if "Data folder" in q else "n"
+
+    s = setup_cmd.Setup(ask=ask, out=said.append, runner=Runner(), tty=True, which=lambda n: None,
+                        importer=lambda: 0, doctor=lambda cfg: None)
+    return s, said
+
+
+def test_cleanup_number_answer_sets_that_many_days_and_the_warning_comes_first(home):
+    s, said = _setup_with(home, "90")
+    assert s.main() == 0
+    assert json.loads((home / ".claude" / "settings.json").read_text())["cleanupPeriodDays"] == 90
+    text = "\n".join(said)
+    assert "stay unscrubbed" in text and "kept whatever the value is" in text
+    assert text.index("stay unscrubbed") < text.index("ASK ")
+    assert "cleanupPeriodDays done" in text
+
+
+def test_cleanup_bad_answers_change_nothing_and_setup_goes_on(home):
+    before = (home / ".claude" / "settings.json").read_text()
+    s, said = _setup_with(home, "-3")
+    assert s.main() == 0
+    assert (home / ".claude" / "settings.json").read_text() == before
+    assert "cleanupPeriodDays skipped" in "\n".join(said)
+
+
+def test_cleanup_under_30_days_warns(home):
+    s, said = _setup_with(home, "10")
+    s.main()
+    assert any("below Claude Code's own default of 30" in x for x in said)
+    assert json.loads((home / ".claude" / "settings.json").read_text())["cleanupPeriodDays"] == 10

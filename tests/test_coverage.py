@@ -259,3 +259,65 @@ def test_session_start_handoff_shows_the_line_once(tmp_path, monkeypatch, capsys
     assert "1 session not archived yet will be deleted" in first
     assert hook.session_start() == 0
     assert "will be deleted" not in capsys.readouterr().out
+
+
+# R6 follow-up (Doan, 2026-12-19): the warning, and a number of days as the answer
+def _settings(cfg):
+    return json.loads((cfg["claude_home"] / "settings.json").read_text())
+
+
+def test_fix_cleanup_warns_before_it_asks(tmp_path):
+    cfg = make_cfg(tmp_path, user_days=30)
+    out, seen = [], []
+    coverage.fix_cleanup(cfg, ask=lambda q: seen.append(list(out)) or "n", out=out.append)
+    assert coverage.CLEANUP_WARNING in seen[0]
+    for part in ("stay unscrubbed", "plain text", "kept whatever the value is"):
+        assert part in coverage.CLEANUP_WARNING
+
+
+def test_fix_cleanup_number_answer_writes_that_many_days(tmp_path):
+    cfg = make_cfg(tmp_path, user_days=30)
+    out = []
+    assert coverage.fix_cleanup(cfg, ask=lambda q: "90", out=out.append) == 0
+    assert _settings(cfg)["cleanupPeriodDays"] == 90
+    assert any('+  "cleanupPeriodDays": 90' in line for line in "\n".join(out).splitlines())
+    assert not any("warning:" in line for line in out)
+    assert json.loads((cfg["claude_home"] / "settings.json.bak").read_text())["cleanupPeriodDays"] == 30
+
+
+def test_fix_cleanup_under_default_warns_and_still_writes(tmp_path):
+    cfg = make_cfg(tmp_path, user_days=30)
+    out = []
+    coverage.fix_cleanup(cfg, ask=lambda q: "7", out=out.append)
+    assert _settings(cfg)["cleanupPeriodDays"] == 7
+    assert any("below Claude Code's own default of 30" in line for line in out)
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "9.5", "abc", "1e3", "٣٠"])
+def test_fix_cleanup_rejects_what_is_not_a_positive_whole_number(tmp_path, bad):
+    cfg = make_cfg(tmp_path, user_days=30)
+    before = (cfg["claude_home"] / "settings.json").read_bytes()
+    out, asked = [], []
+    assert coverage.fix_cleanup(cfg, ask=lambda q: asked.append(q) or bad, out=out.append) == 0
+    assert len(asked) == 3 and out[-1] == "not changed"
+    assert (cfg["claude_home"] / "settings.json").read_bytes() == before
+
+
+def test_fix_cleanup_asks_again_after_a_bad_answer(tmp_path):
+    cfg = make_cfg(tmp_path, user_days=30)
+    answers = iter(["lots", "60"])
+    coverage.fix_cleanup(cfg, ask=lambda q: next(answers), out=lambda s: None)
+    assert _settings(cfg)["cleanupPeriodDays"] == 60
+
+
+def test_fix_cleanup_same_number_changes_nothing(tmp_path):
+    cfg = make_cfg(tmp_path, user_days=90)
+    out = []
+    coverage.fix_cleanup(cfg, ask=lambda q: "90", out=out.append)
+    assert out[-1] == "nothing to change: cleanupPeriodDays is 90"
+    assert not (cfg["claude_home"] / "settings.json.bak").exists()
+
+
+@pytest.mark.parametrize("answer,expected", [("y", 3650), ("YES", 3650), ("n", None), ("", None), (" 90 ", 90), ("1", 1)])
+def test_parse_days(answer, expected):
+    assert coverage.parse_days(answer) == expected

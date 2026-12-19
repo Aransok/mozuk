@@ -11,6 +11,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - `mozuk mcp` starts the MCP server on stdio, the same server as `mozuk-mcp` (which keeps working). It is the launch command for the official MCP Registry entry (`server.json`, `uvx mozuk mcp`).
 - A locked OS keyring (a macOS Keychain waiting for a click) no longer stalls Mozuk: key lookups give up after 10 s and use the key file in the data folder. The 10 s timeout is untested on a real Mac: the public CI sets keyring's fail backend on macOS, so it does not exercise it.
+- `mozuk setup` and `mozuk doctor --fix-cleanup` now warn before asking about `cleanupPeriodDays`: Claude Code's own session files stay unscrubbed, so a token pasted by mistake can sit there in plain text for as long as the setting allows, while sessions Mozuk has archived are kept whatever the value is. The prompt takes `y` (3650), `n` (skip) or a number of days (a whole number above 0; under 30 gets a warning). Docs (EN and BG) carry the same warning.
 
 ## [0.1.0a3] - 2026-12-18
 
