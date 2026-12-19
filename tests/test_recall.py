@@ -137,7 +137,7 @@ def _indexed(tmp_path, monkeypatch):
     history_index.sync(cfg, embedder=Fake())
     monkeypatch.setattr(history_index, "cached", lambda c: Fake())
     monkeypatch.setattr(history_index, "_decayed", lambda conn, day, *a: set())
-    return {**cfg, "f5": ON}
+    return {**cfg, "f5": {**ON, "max_ms": 30000}}  # a slow CI runner must not turn these into "slow" skips
 
 
 def test_search_on_a_fake_index_injects_the_matching_hit(tmp_path, monkeypatch):
