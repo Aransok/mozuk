@@ -9,7 +9,7 @@ import pytest
 import zstandard
 
 from conftest import append_lines, write_partial_line
-from mozuk.archive import ArchiveCorrupt, CrashInjected, archive_tree
+from mozuk.archive import CrashInjected, archive_tree
 from mozuk.scrub import scrub_text
 
 
@@ -137,13 +137,13 @@ def test_r13_real_kill(projects_tree, tmp_path):
     assert unz(t) == scrubbed(complete(projects_tree.main))
 
 
-def test_r13_short_archive_is_corrupt(projects_tree, tmp_path):
+def test_r13_short_archive_is_rebuilt(projects_tree, tmp_path):
     data = tmp_path / "data"
     archive_tree(projects_tree.root, data)
     t = twin(data, projects_tree, projects_tree.main)
     t.write_bytes(t.read_bytes()[:-5])
-    with pytest.raises(ArchiveCorrupt):
-        archive_tree(projects_tree.root, data)
+    archive_tree(projects_tree.root, data)
+    assert unz(t) == scrubbed(projects_tree.main.read_bytes())
 
 
 def test_r14_no_secret_values_in_archive_or_log(projects_tree, plant_secrets, tmp_path):

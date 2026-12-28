@@ -14,6 +14,8 @@ from pathlib import Path
 _CFG = tomllib.loads(files(__package__).joinpath("rules.toml").read_text(encoding="utf-8"))
 RULES = [(r["id"], re.compile(r["regex"]), r.get("group", 0),
           re.compile(r["placeholder"]) if "placeholder" in r else None) for r in _CFG["rule"]]
+_CODE = {r["id"]: re.compile(r["code"]) for r in _CFG["rule"] if "code" in r}
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*[=:][ \t]*")  # DB_PASSWORD=value or DB_PASSWORD: value
 BINARY_SUFFIXES = {".png", ".pdf"}
 _MARKER = re.compile(r"\[SECRET:[a-z-]+:[0-9a-f]{8}\]")  # a value that is exactly a marker is already scrubbed
 _SINK = contextvars.ContextVar("mozuk_scrub_sink", default=None)  # secret pointers (0.3): set only by capture()
@@ -114,13 +116,21 @@ def scrub_text(text: str, budget: float | None = None) -> tuple[str, dict[str, i
     return out, counts
 
 
+def _is_code(rid, m, grp) -> bool:
+    """The value is a call or expression, not a secret: never in quotes, never in a .env line."""
+    if rid not in _CODE or not _CODE[rid].match(m.group(grp)):
+        return False
+    before = m.string[m.start():m.start(grp)]
+    return before[-1:] not in ("'", '"') and not _ENV_NAME.fullmatch(before)
+
+
 def _scrub(text: str, deadline=None) -> tuple[str, dict[str, int]]:
     counts = Counter()
     for rid, rx, grp, placeholder in RULES:
         parts, last = [], 0
         for m in _finditer(rx, text, deadline):
             value = m.group(grp)
-            if _MARKER.fullmatch(value) or placeholder and placeholder.match(value):
+            if _MARKER.fullmatch(value) or placeholder and placeholder.match(value) or _is_code(rid, m, grp):
                 continue
             counts[rid] += 1
             mk = marker(rid, value)

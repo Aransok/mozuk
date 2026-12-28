@@ -46,7 +46,7 @@ def test_manual_automatic_and_cost(tmp_path):
     U.extract(data, cfg)
     rows, cmds = S.load_inputs(data)
     assert cmds == [(SID, "2026-12-01T12:06:00.000Z")]
-    assert S.settings(cfg) == (["mission-control"], OPUS)
+    assert S.settings(cfg) == (["mission-control"], "claude-opus-5-6")
     t = S.totals(S.mark(rows, cmds), OPUS)
     assert (t["turns"], t["sessions"], t["automatic"], t["manual"]) == (4, 1, 1, 1)
     assert t["models"] == {OPUS: 2, HAIKU: 1, SONNET: 1}

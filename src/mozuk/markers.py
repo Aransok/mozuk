@@ -189,8 +189,10 @@ def _count(data):
 
 def _skip(rel):
     parts = rel.parts
+    if parts[:2] == ("archive", "damaged"):  # kept byte for byte
+        return True
     return bool(SKIP_DIRS & set(parts)) or any(parts[:len(s)] == s for s in SKIP_PARTS) or rel.name in (
-        STATE, "marker.key", "marker.key.pending", "archive.lock") or rel.name.endswith((".tmp", ".rescrub"))
+        STATE, "marker.key", "marker.key.pending", "archive.lock", "write.lock") or rel.name.endswith((".tmp", ".rescrub"))
 
 
 def _items(data_dir):
@@ -325,6 +327,11 @@ def migrate(cfg, apply=False, snapshot=None, progress=lambda s: None):
         lock = lock_path(data_dir)
         if not _take_lock(lock):
             raise RuntimeError("an archive run is in progress; try again in a minute")
+    from mozuk.archive import take_writer
+    writer = take_writer(data_dir) if apply else None
+    if apply and writer is None:
+        lock.unlink(missing_ok=True)
+        raise RuntimeError("an archive run is in progress; try again in a minute")
     done = set(st.get("items", []))
     conn = open_index(data_dir) if apply else None
     try:
@@ -364,6 +371,8 @@ def migrate(cfg, apply=False, snapshot=None, progress=lambda s: None):
     finally:
         if conn is not None:
             conn.close()
+        if writer is not None:
+            writer.close()
         if lock is not None:
             lock.unlink(missing_ok=True)
     return rep

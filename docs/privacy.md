@@ -50,6 +50,9 @@ and stored as UTF-8.
 
     The rules match known shapes. Emails, IBANs and a secret written in a plain sentence are not scrubbed.
 
+    A password can also be missed when it is shorter than 8 characters, has a space in it, or stands after an unusual
+    field name, such as `login=`. So treat the archive as private, and change a password you typed into a chat.
+
 !!! warning "Old markers were weak"
 
     Before this fix the marker was a plain, unkeyed hash of the value: `sha256(value)`, first 8 hex characters ([history](https://github.com/Aransok/mozuk/blob/main/src/mozuk/markers.py)).

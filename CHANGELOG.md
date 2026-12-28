@@ -7,6 +7,25 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.0a5] - 2026-12-28
+
+### Security
+
+- Some passwords were stored without being hidden. A value after a name with `key`, `secret`, `token` or `password` in it was taken for code when it began like a call, for example a word followed by `(`, or `@(`. A password of that shape stayed readable in the archive, the search index and the summaries.
+- All earlier versions are affected: 0.1.0a1 to 0.1.0a4.
+- What to do: update, then run `mozuk archive --rescrub` to see the counts, and `mozuk archive --rescrub --apply` to hide what it finds. `--apply` also rebuilds the search index and parsed sessions and removes the summaries of rewritten sessions (they are made again later).
+- Not reached by this: backups made earlier (restic snapshots, copies of the data folder), set-aside copies in `archive/damaged/`, and reports, drafts or exports written earlier. They can still contain the text. Change any password that was stored this way.
+- Still not hidden, for example: a value under 8 characters, one with a space in it, one of only digits or only letters (a long all-lowercase passphrase is hidden), one that starts with `$`, `%`, `{` or `<`, or one containing a word such as `example` or `dummy`.
+
+### Fixed
+
+- A damaged archive file no longer stops archiving. The short file is moved to `archive/damaged/` byte for byte and rebuilt from the original transcript; if the original is gone, the file stays where it is and is named. Every other file is archived in the same run.
+- One writer at a time: a lock on `archive/write.lock` stops parallel runs from writing the same archive file, the cause of the damage.
+- Parallel runs could also store parts of a session twice. a5 stops that; repairing files that already hold repeats comes in the next version. Nothing is missing from them.
+- `mozuk doctor` fails with the first damaged file and the last good run; session start prints one line when files were set aside.
+- Prices: `claude-opus-5-6` added, so its cost is no longer shown as unknown.
+- Prices: `claude-sonnet-5-6` added. The aliases `opus` and `sonnet` now mean 5.6, the newest of each.
+
 ## [0.1.0a4] - 2026-12-18
 
 - `mozuk mcp` starts the MCP server on stdio, the same server as `mozuk-mcp` (which keeps working). It is the launch command for the official MCP Registry entry (`server.json`, `uvx mozuk mcp`).

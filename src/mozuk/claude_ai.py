@@ -14,7 +14,7 @@ import zipfile
 
 import zstandard
 
-from mozuk.archive import _recover, _step, ensure_schema
+from mozuk.archive import _recover, _step, ensure_schema, take_writer
 from mozuk.capture import blocked
 from mozuk.hook import _take_lock, lock_path
 from mozuk.index_db import open_index
@@ -151,6 +151,11 @@ def run_import(cfg, paths):
     if not _take_lock(lock):
         print("mozuk import-claude-ai: refused: an archive run is in progress, retry later", file=sys.stderr)
         return 1
+    writer = take_writer(data_dir)
+    if writer is None:
+        lock.unlink(missing_ok=True)
+        print("mozuk import-claude-ai: refused: an archive run is in progress, retry later", file=sys.stderr)
+        return 1
     try:
         conn = open_index(data_dir)
         try:
@@ -173,6 +178,7 @@ def run_import(cfg, paths):
         finally:
             conn.close()
     finally:
+        writer.close()
         lock.unlink(missing_ok=True)
     span = f"{min(days)}..{max(days)}" if days else "-"
     print(f"mozuk import-claude-ai: conversations={n_convs} messages={n_msgs} new={len(new_keys)} dates={span} "

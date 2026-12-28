@@ -14,7 +14,7 @@
   <b>Mozuk is an offline memory for Claude Code: it keeps every session on your own disk, scrubbed of secrets, lets Claude search it through an MCP server, and tells each new session where you left off.</b>
 </p>
 
-<p align="center"><b>Alpha (v0.1.0a4, 18 December 2026).</b> Tested on Windows and Linux (fresh install and full suite). macOS is untested. Something broke? <a href="https://github.com/Aransok/mozuk/issues/new/choose"><b>Report a bug</b></a>. See the <a href="CHANGELOG.md">changelog</a>.</p>
+<p align="center"><b>Alpha (v0.1.0a5, 23 December 2026).</b> Tested on Windows (fresh install and full suite). Linux and macOS are not tested on this version yet. Something broke? <a href="https://github.com/Aransok/mozuk/issues/new/choose"><b>Report a bug</b></a>. See the <a href="CHANGELOG.md">changelog</a>.</p>
 
 <p align="center">
   <a href="https://github.com/Aransok/mozuk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Aransok/mozuk/actions/workflows/ci.yml/badge.svg"></a>
@@ -292,7 +292,7 @@ history index needs Ollama with the bge-m3 model; embeddings can run on the CPU.
 reranker needs an NVIDIA GPU. Forge also needs the `forge` extra.
 
 **Which operating systems are supported?**
-Mozuk is developed on Windows. A fresh install and the full test suite were also run on Linux, and CI runs the tests on Windows, macOS and Linux (Ubuntu). macOS is not tested yet.
+Mozuk is developed on Windows. This version was tested on Windows: a fresh install and the full test suite. Linux and macOS are not tested on this version yet.
 
 **What if a secret gets past the scrubber?**
 The rules are pattern-based (adapted from gitleaks) and live in `src/mozuk/scrub/rules.toml`,
@@ -304,7 +304,7 @@ No. Skill usage stats only flag skills that look unused or need an update. Skill
 approval are not built yet; when they are, a draft reaches your playbook only after you approve it.
 
 **Is it ready to use?**
-It is an alpha. The archive, history search and handoff are tested on Windows and Linux; Forge is in progress.
+It is an alpha. The archive, history search and handoff are tested on Windows; Forge is in progress.
 
 ## Troubleshooting
 

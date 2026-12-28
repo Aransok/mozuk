@@ -1,6 +1,6 @@
 [project]
 name = "mozuk"
-version = "0.1.0a4"
+version = "0.1.0a5"
 description = "Claude Code memory: local, offline search of your past sessions, decisions and fixes, as an MCP server. Open source."
 keywords = ["claude-code", "memory", "mcp", "mcp-server", "local-first", "offline", "sqlite", "ollama", "llm", "ai-memory"]
 requires-python = ">=3.11"

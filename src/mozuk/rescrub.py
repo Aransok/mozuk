@@ -4,17 +4,19 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 from pathlib import Path
 
 import zstandard
 
-from mozuk.archive import BINARY_SUFFIXES, Scrubber, _decode, _hook, _recover, clean_whole, ensure_schema
+from mozuk.archive import BINARY_SUFFIXES, Scrubber, _decode, _hook, _recover, clean_whole, ensure_schema, take_writer
 from mozuk.hook import _take_lock, lock_path
 from mozuk.index_db import open_index
 from mozuk.scrub import scrub_text
 
+PENDING = "rescrub-derived.json"  # in archive/: rewritten files whose derived data is not rebuilt yet
 STAMP = "scrub-rules.json"  # in archive/: the hash of the scrub rules the whole archive was last scrubbed with
 
 
@@ -96,6 +98,10 @@ def run(data_dir, apply=False, level=3, progress=_say, every=EVERY, only_unsafe=
     lock = lock_path(Path(data_dir))
     if apply and not _take_lock(lock):
         raise RuntimeError("an archive run is in progress; try again in a minute")
+    writer = take_writer(data_dir) if apply else None
+    if apply and writer is None:
+        lock.unlink(missing_ok=True)
+        raise RuntimeError("an archive run is in progress; try again in a minute")
     conn = open_index(data_dir)
     try:
         ensure_schema(conn)
@@ -142,6 +148,7 @@ def run(data_dir, apply=False, level=3, progress=_say, every=EVERY, only_unsafe=
                 for k, v in scrub_text(data.decode("latin-1"))[1].items():
                     rep["secrets_in_binary"][k] = rep["secrets_in_binary"].get(k, 0) + v
             if apply:
+                _remember(root, rep["paths"][-1])  # before the swap: a stopped run still cleans up next time
                 tmp = p.with_name(p.name + ".rescrub")
                 with open(tmp, "wb") as f:
                     f.write(frame)
@@ -158,5 +165,65 @@ def run(data_dir, apply=False, level=3, progress=_say, every=EVERY, only_unsafe=
     finally:
         conn.close()
         if apply:
+            writer.close()
             lock.unlink(missing_ok=True)
     return rep
+
+
+def _pending(root):
+    try:
+        return set(json.loads((root / PENDING).read_text("utf-8")))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def _remember(root, rel):
+    (root / PENDING).write_text(json.dumps(sorted(_pending(root) | {rel})), encoding="utf-8")
+
+
+def clean_derived(cfg):
+    """What was built from a rewritten file still holds the old text: rebuild the parsed sessions and the search index,
+    drop those sessions' summaries (a summary words a value its own way, so no rule finds it there) and VACUUM, so the
+    old pages leave the database files. Returns the number of summaries dropped, or None when there is nothing to do."""
+    from mozuk import history_index, ram
+    from mozuk.forge.parse import brain_path, parse_with_config
+    data = Path(cfg["data_dir"])
+    root = data / "archive"
+    paths = _pending(root)
+    if not paths:
+        return None
+    index, brain, dropped = history_index.index_file(data), brain_path(data), 0
+    if index.exists():
+        conn = history_index.open_db(data)
+        try:
+            docs = {(r[0], r[1]) for r in conn.execute("SELECT DISTINCT source, doc_id, archive_path FROM chunk")
+                    if any(str(r[2]).replace("\\", "/").endswith(x) for x in paths)}
+            with conn:
+                for source, doc_id in docs:
+                    for r in conn.execute("SELECT rowid, id, text, project FROM chunk WHERE role='summary' AND "
+                                          "source=? AND doc_id=?", (source, doc_id)).fetchall():
+                        conn.execute("INSERT INTO chunk_fts(chunk_fts, rowid, text, project) VALUES('delete',?,?,?)",
+                                     (r["rowid"], r["text"], r["project"]))
+                        conn.execute("DELETE FROM chunk WHERE id=?", (r["id"],))
+                        conn.execute("DELETE FROM vec WHERE id=?", (r["id"],))
+                    dropped += conn.execute("DELETE FROM summary WHERE key=?", (f"{source}:{doc_id}",)).rowcount
+        finally:
+            conn.close()
+    if brain.exists() or index.exists():
+        parse_with_config(cfg)
+    if index.exists():
+        history_index.sync(cfg, min_free=ram.INDEX_FLOOR)
+    for db in (index, brain):
+        if db.exists():
+            conn = sqlite3.connect(db, timeout=60)
+            try:
+                if db == index:
+                    conn.execute("INSERT INTO chunk_fts(chunk_fts) VALUES('optimize')")
+                    conn.commit()
+                conn.execute("VACUUM")
+                if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                    raise sqlite3.OperationalError("database is in use")
+            finally:
+                conn.close()
+    (root / PENDING).unlink()
+    return dropped

@@ -33,10 +33,23 @@ def _pid_alive(pid):
 
 def _lock_is_live(lock):
     try:
-        pid, ts = lock.read_text().split()
+        text = lock.read_text()
+        if not text.strip():  # just created, its owner has not written into it yet
+            return time.time() - lock.stat().st_mtime < 60
+        pid, ts = text.split()
         return time.time() - float(ts) < STALE_SECONDS and _pid_alive(int(pid))
     except (OSError, ValueError):
         return False
+
+
+def release_lock(lock):
+    """Delete the lock only if it is ours (a venv launcher makes us its parent's pid) or its owner is gone."""
+    try:
+        pid = int(lock.read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        pid = None
+    if pid in (os.getpid(), os.getppid()) or not _lock_is_live(lock):
+        lock.unlink(missing_ok=True)
 
 
 def _take_lock(lock):
@@ -106,6 +119,9 @@ def session_start(stdin=None):
             after = compact.after_line(cfg, compact._read_event(stdin))
             if after:
                 print(frame.past_data(after))
+        from .archive import damaged
+        if broken := damaged(cfg["data_dir"]):
+            print(f"mozuk: {len(broken)} damaged archive file(s) set aside, run: mozuk doctor")
         line = pending_notice(cfg["data_dir"])
         if line:
             print(line)

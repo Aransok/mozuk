@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from dataclasses import dataclass, field
@@ -47,6 +48,7 @@ class ArchiveReport:
     scrub_counts: dict = field(default_factory=dict)
     secrets_queued: int = 0
     skipped_binary: list = field(default_factory=list)
+    busy: bool = False  # another process held the writer: nothing done
 
 
 class Scrubber:
@@ -81,9 +83,77 @@ def _hook(point):
         time.sleep(float(secs))
 
 
+def take_writer(data_dir):
+    """The one right to write archive files: an open file to close when done, or None while another process has it.
+    An OS lock, so it ends with its process: never stale, and nobody else can delete it away."""
+    path = Path(data_dir) / "archive" / "write.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "ab")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def damaged(data_dir):
+    """Damaged archive files set aside (or noted) and not yet looked at."""
+    d = Path(data_dir) / "archive" / "damaged"
+    return sorted(d.iterdir()) if d.is_dir() else []
+
+
+def _aside(arch_root, archive_path):
+    """A free name under damaged/ for this archive file."""
+    keep = arch_root / "damaged"
+    keep.mkdir(parents=True, exist_ok=True)
+    return keep / f"{archive_path.replace('/', '__')}.{time.time_ns()}.damaged"
+
+
+def _no_original(arch_root, archive_path):
+    keep = arch_root / "damaged"
+    keep.mkdir(parents=True, exist_ok=True)
+    (keep / f"{archive_path.replace('/', '__')}.no-original").write_text(archive_path, encoding="utf-8")
+
+
+def _whole_pieces(path, n):
+    """True when the first n bytes of the file end where a zstd piece ends."""
+    with open(path, "rb") as f:
+        data = f.read(n)
+    while data:
+        d = zstandard.ZstdDecompressor().decompressobj()
+        try:
+            d.decompress(data)
+        except zstandard.ZstdError:
+            return False
+        if not d.eof:
+            return False
+        data = d.unused_data
+    return True
+
+
+def _set_aside(conn, arch_root, row):
+    """An archive file the index cannot follow: keep it, and rebuild from the original if that still exists."""
+    if not Path(row["src_path"]).is_file():  # nothing to rebuild from: the file stays where readers find it
+        _no_original(arch_root, row["archive_path"])
+        return
+    p = arch_root / row["archive_path"]
+    if p.exists():
+        os.replace(p, _aside(arch_root, row["archive_path"]))
+    with conn:
+        conn.execute("UPDATE file SET src_bytes_done=0, archive_bytes=0, mtime=0 WHERE src_path=?", (row["src_path"],))
+    print(f"mozuk: damaged archive file set aside, rebuilding: {row['archive_path']}", file=sys.stderr)
+
+
 def _recover(conn, arch_root, src_path=None):
-    """Truncate archive files back to the recorded size; shorter than recorded means corrupt."""
-    for r in conn.execute("SELECT archive_path, archive_bytes FROM file WHERE ?1 IS NULL OR src_path=?1",
+    """Bring archive files back to the recorded size. A longer one is copied aside first and then cut; a shorter one,
+    or one the cut would split, is set aside and rebuilt. Without its original a file is never touched."""
+    for r in conn.execute("SELECT src_path, archive_path, archive_bytes FROM file WHERE ?1 IS NULL OR src_path=?1",
                           (src_path,)).fetchall():
         p = arch_root / r["archive_path"]
         tmp = p.with_name(p.name + ".rescrub")
@@ -94,10 +164,17 @@ def _recover(conn, arch_root, src_path=None):
                 tmp.unlink()
         size = p.stat().st_size if p.exists() else 0
         if size > r["archive_bytes"]:
-            with open(p, "r+b") as f:
-                f.truncate(r["archive_bytes"])
+            src = Path(r["src_path"])
+            if src.is_absolute() and not src.is_file():  # claude-ai, capture and imports have no file, only a name
+                _no_original(arch_root, r["archive_path"])
+            elif not _whole_pieces(p, r["archive_bytes"]):
+                _set_aside(conn, arch_root, r)
+            else:
+                shutil.copy2(p, _aside(arch_root, r["archive_path"]))
+                with open(p, "r+b") as f:
+                    f.truncate(r["archive_bytes"])
         elif size < r["archive_bytes"]:
-            raise ArchiveCorrupt(f"archive file shorter than index: {r['archive_path']}")
+            _set_aside(conn, arch_root, r)
 
 
 def _apath(base, version):
@@ -131,6 +208,8 @@ def _step(conn, arch_root, row, frame, src_done, head, mtime, also=None):
     p = arch_root / row["archive_path"]
     p.parent.mkdir(parents=True, exist_ok=True)
     _hook("before_write")
+    if not row["archive_bytes"] and p.exists() and p.stat().st_size:  # a file the index does not know
+        os.replace(p, _aside(arch_root, row["archive_path"]))
     with open(p, "ab") as f:
         if os.environ.get("MOZUK_CRASH_AT") == "mid_frame":
             f.write(frame[: len(frame) // 2])
@@ -142,8 +221,12 @@ def _step(conn, arch_root, row, frame, src_done, head, mtime, also=None):
         os.fsync(f.fileno())
     _hook("after_fsync")
     with conn:
-        conn.execute("UPDATE file SET src_bytes_done=?, archive_bytes=archive_bytes+?, head_sha256=?, mtime=? "
-                     "WHERE src_path=?", (src_done, len(frame), head, mtime, row["src_path"]))
+        cur = conn.execute("UPDATE file SET src_bytes_done=?, archive_bytes=?, head_sha256=?, mtime=? "
+                           "WHERE src_path=? AND archive_path=? AND archive_bytes=?",
+                           (src_done, row["archive_bytes"] + len(frame), head, mtime, row["src_path"],
+                            row["archive_path"], row["archive_bytes"]))
+        if cur.rowcount != 1:  # raising rolls back; the next run cuts the uncounted bytes off
+            raise ArchiveCorrupt(f"another run changed the index: {row['archive_path']}")
         if also:
             also(conn)  # same transaction as the offsets
 
@@ -222,6 +305,7 @@ def _jsonl(conn, arch_root, src, sid, project, base, transforms, zc, rep):
                 row = _get(conn, src)
             pos += end
             _step(conn, arch_root, row, frame, pos, _head_hash(src, pos), src.stat().st_mtime)
+            row = _get(conn, src)
             rep.bytes_in += end
             rep.bytes_out += len(frame)
             f.seek(pos)
@@ -315,6 +399,10 @@ def archive_tree(projects_root, data_dir, *, line_transforms=None, zstd_level=3,
     # test folder, so nothing lands in the real keyring that this folder's queue cannot sweep
     pointers = _secrets.collector_for(cfg, data_dir) if scrubber and cfg is not None else None
     cap = _scrub_mod.capture(pointers) if pointers else contextlib.nullcontext()
+    writer = take_writer(data_dir)
+    if writer is None:
+        rep.busy = True
+        return rep
     conn = open_index(data_dir)
     try:
         with cap:
@@ -340,6 +428,7 @@ def archive_tree(projects_root, data_dir, *, line_transforms=None, zstd_level=3,
                     fn(conn, arch_root, src, key, project, base, line_transforms, zc, rep)
     finally:
         conn.close()
+        writer.close()
     if pointers:  # after the scrub, outside every line budget: one keyring write per new value, never fatal (R3)
         rep.secrets_queued = pointers.flush(data_dir)
         try:

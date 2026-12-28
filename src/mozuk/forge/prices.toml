@@ -17,6 +17,12 @@ usd = [10, 12.50, 20, 0.25, 50]
 ids = ["claude-fable-5", "claude-mythos-5"]
 usd = [10, 12.50, 20, 1, 50]
 
+# claude-opus-5-6: $4 in / $20 out (2026-12-23), cache write 5 and 8, cache read 0.20. Checked against
+# Claude Code 2.1.355's own total_cost_usd on a real run with 1 h cache writes: 1.28765 both ways.
+[[price]]
+ids = ["claude-opus-5-6"]
+usd = [4, 5, 8, 0.20, 20]
+
 [[price]]
 ids = ["claude-opus-5-5"]
 usd = [4, 5, 8, 0.20, 20]
@@ -28,6 +34,13 @@ usd = [5, 6.25, 10, 0.50, 25]
 [[price]]
 ids = ["claude-opus-4-1", "claude-opus-4"]
 usd = [15, 18.75, 30, 1.50, 75]
+
+# claude-sonnet-5-6: $2 in / $10 out (2026-12-24), cache write 2.50 and 4, cache read 0.10. Checked against
+# Claude Code 2.1.355's own total_cost_usd on two real calls (1 h writes and reads): 0.0138529 and 0.003514.
+# Listed before 5.5: the alias "sonnet" means the first id of the family.
+[[price]]
+ids = ["claude-sonnet-5-6"]
+usd = [2, 2.50, 4, 0.10, 10]
 
 [[price]]
 ids = ["claude-sonnet-5-5"]

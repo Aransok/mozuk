@@ -8,10 +8,13 @@ import struct
 import zlib
 from types import SimpleNamespace
 
+import guard
 import pytest
 
-from mozuk import frame
-from mozuk.forge import embed, feedback
+FAKE_HOME = guard.isolate()  # before mozuk is imported: nothing may see the real home
+
+from mozuk import frame  # noqa: E402
+from mozuk.forge import embed, feedback  # noqa: E402
 
 
 def unframed(out):
@@ -39,6 +42,11 @@ def pytest_configure(config):
     msg = ram.suite_refusal(config.args, config.rootpath, config.getoption("--ignore-ram"))
     if msg:
         pytest.exit(msg, returncode=2)
+
+
+def pytest_unconfigure(config):
+    if not hasattr(config, "workerinput"):  # only the first process removes the fake home
+        guard.cleanup(FAKE_HOME)
 
 
 _CLOCK = ("time.monotonic() -", "time.perf_counter() -", "time.time() -")

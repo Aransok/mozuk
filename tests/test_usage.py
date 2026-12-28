@@ -113,7 +113,16 @@ def test_cost_and_unknown_model(tmp_path):
     assert U.eur(by["claude-opus-5-5"], {"usd_per_eur": 2}) == "0.02"
     assert U.eur(by["claude-new-9"]) == "?"
     assert U.eur(U.total(U.load_data(data)[0]), {"usd_per_eur": 0.01}).endswith("+?")
-    assert U.model_key("claude-opus-5-6") is None and U.model_key("claude-opus-4-20250514") == "claude-opus-4"
+    assert U.model_key("claude-opus-99-9") is None and U.model_key("claude-opus-4-20250514") == "claude-opus-4"
+    assert U.model_key("claude-opus-5-6") == "claude-opus-5-6"
+    assert U.PRICES["claude-opus-5-6"]["usd"] == [4, 5, 8, 0.20, 20]  # in, write 5m, write 1h, read, out
+
+
+def test_sonnet_56_price_matches_claude_code():
+    # a real Claude Code 2.1.355 call, 2026-12-24: its own total_cost_usd was 0.0138529
+    row = dict(model="claude-sonnet-5-6", input=2, output=4, cache_read=649, cache_w5m=0, cache_w1h=3436)
+    assert U.PRICES["claude-sonnet-5-6"]["usd"] == [2, 2.50, 4, 0.10, 10]  # in, write 5m, write 1h, read, out
+    assert round(U.cost_usd(row), 7) == 0.0138529
 
 
 def test_haiku_55_is_priced_per_request():

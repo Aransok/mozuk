@@ -64,6 +64,9 @@ def test_task_recall(tmp_path, p):
 def test_handoff_and_compact_note_at_session_start(tmp_path, monkeypatch, capsys, p):
     cfg = {"data_dir": tmp_path, "handoff": {"enabled": True}, "f7": {"enabled": True}}
     monkeypatch.setattr(hook, "load_config", lambda: cfg)
+    spawned = []
+    monkeypatch.setattr(hook, "_take_lock", lambda lock: False)  # never start an archive run from a test
+    monkeypatch.setattr(hook, "_spawn", lambda *a: spawned.append(a))
     monkeypatch.setattr(compact, "after_line", lambda c, e: "compacted\n" + p["text"])
     monkeypatch.setattr(handoff, "block", lambda c, d: "last task: x\ndecision: " + p["text"].replace("\n", " "))
     hook.session_start(None)
@@ -72,6 +75,7 @@ def test_handoff_and_compact_note_at_session_start(tmp_path, monkeypatch, capsys
     assert len(blocks) == 2 and out.count(frame.OPEN) == 2 and out.count(frame.CLOSE) == 2
     for b in blocks:
         assert not UNBROKEN.search(b[len(frame.OPEN):-len(frame.CLOSE)])
+    assert not spawned
 
 
 def test_ordinary_text_is_not_changed_or_marked():

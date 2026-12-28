@@ -52,15 +52,17 @@ group = 1
 regex = '''[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@"'\\]{1,100}:([^\s@/"'\\]{1,200})@[^\s/"'\\]+'''
 
 # NAME = value where NAME contains KEY, SECRET, TOKEN or PASSWORD; only the
-# value is replaced. Optional quotes may be JSON-escaped (\"). Values that
+# value is replaced. Optional quotes may be JSON-escaped, also JSON inside JSON (\", \\\"). Values that
 # are placeholders, plain words or plain numbers (token counts) are kept.
 # The lookbehind stops a match inside a [SECRET:...] marker.
-# A value that starts a PowerShell expression is code, not a secret: @( ... or (Get-Content ....
+# `code`: a call or a PowerShell expression made of names only, like get_password(user or @((Get-Content. Never used for
+# a value in quotes or after a NAME_IN_CAPITALS= (see _is_code): a password can hold a bracket too. In doubt, hide.
 [[rule]]
 id = "generic"
 group = 1
-placeholder = '''(?i)^(?:\[SECRET:.*|x+|\*+|\.+|<.*|\$.*|%.*|\{.*|.*(?:your|example|placeholder|changeme|redacted|dummy|sample|xxxx).*|[a-z_.-]+|[0-9]+|[A-Za-z_][A-Za-z0-9_.]*\(.*|@\(.*|\(+(?:get|set|new|read|select|convertfrom|convertto|import|export|test|invoke|join|split|resolve|where|foreach|out|write|remove|add|start|stop)-[a-z]+.*)$'''
-regex = '''(?i)(?<![\[:A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,100}(?:key|secret|token|passwd|password|pwd)[A-Za-z0-9_.-]{0,100}(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?([^\s"'\\,;}\]]{8,})'''
+placeholder = '''(?i)^(?:\[SECRET:.*|x+|\*+|\.+|<.*|\$.*|%.*|\{.*|.*(?:your|example|placeholder|changeme|redacted|dummy|sample|xxxx).*|[a-z_.-]+|[0-9]+)$'''
+code = '''(?i)^(?:[a-z_][a-z_.]*\([a-z_.()\[:=-]*|@\([a-z_.()\[-]*|\(+(?:get|set|new|read|select|convertfrom|convertto|import|export|test|invoke|join|split|resolve|where|foreach|out|write|remove|add|start|stop)-[a-z_.()\[-]+)$'''
+regex = '''(?i)(?<![\[:A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,100}(?:key|secret|token|passwd|password|pwd)[A-Za-z0-9_.-]{0,100}(?:\\{0,7}["'])?[ \t]*[:=][ \t]*(?:\\{0,7}["'])?([^\s"'\\,;}\]]{8,})'''
 
 [[rule]]
 id = "bearer"
@@ -75,11 +77,11 @@ regex = '''\bhf_[A-Za-z0-9]{30,}'''
 [[rule]]
 id = "pass-auth"
 group = 1
-regex = '''(?i)(?<![A-Za-z0-9])(?:pass|auth|credentials?)(?:[_.-][A-Za-z0-9]{1,40}){0,8}(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?((?=[^\s"'\\,;}\]]{0,200}[0-9])[^\s"'\\,;}\]]{8,})'''
+regex = '''(?i)(?<![A-Za-z0-9])(?:pass|auth|credentials?)(?:[_.-][A-Za-z0-9]{1,40}){0,8}(?:\\{0,7}["'])?[ \t]*[:=][ \t]*(?:\\{0,7}["'])?((?=[^\s"'\\,;}\]]{0,200}[0-9])[^\s"'\\,;}\]]{8,})'''
 
 # A long all-lowercase value after a password-like key: a passphrase. Identifiers with _ or . and calls are left.
 [[rule]]
 id = "password-words"
 group = 1
 placeholder = '''(?i)^.*(?:your|example|placeholder|changeme|redacted|dummy|sample|xxxx).*$'''
-regex = '''(?:(?i:password|passwd|pwd|secret)|(?<![A-Za-z])(?i:pass))[A-Za-z0-9_.-]{0,60}+(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?([a-z]{12,})(?![A-Za-z0-9_(\[-]|\.[A-Za-z_])'''
+regex = '''(?:(?i:password|passwd|pwd|secret)|(?<![A-Za-z])(?i:pass))[A-Za-z0-9_.-]{0,60}+(?:\\{0,7}["'])?[ \t]*[:=][ \t]*(?:\\{0,7}["'])?([a-z]{12,})(?![A-Za-z0-9_(\[-]|\.[A-Za-z_])'''

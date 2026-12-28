@@ -55,7 +55,7 @@ from .forge.score import score_delegations, score_sessions
 from .forge.tags import run_tags_cli
 from .forge.tune import run_tune
 from .forge import switches, usage
-from .hook import lock_path, session_start
+from .hook import lock_path, release_lock, session_start
 from .index_db import open_index
 
 COMMANDS = ["stats"]
@@ -105,6 +105,15 @@ def run_rescrub(cfg, apply=False, only_unsafe=False):
         print(f"  unreadable, left alone: {rep['unreadable']}")
     if not apply:
         print("  run with --rescrub --apply to write. Restic snapshots made before that still hold the old content.")
+        return 0
+    try:
+        dropped = rescrub.clean_derived(cfg)
+    except Exception as e:  # noqa: BLE001 - the archive is already rewritten; say what is left
+        print(f"  search index and summaries NOT cleared ({type(e).__name__}: {e}). Close Claude Code and run "
+              "`mozuk archive --rescrub --apply` again.", file=sys.stderr)
+        return 1
+    if dropped is not None:
+        print(f"  search index and parsed sessions rebuilt; summaries removed, made again later: {dropped}")
     return 0
 
 
@@ -121,6 +130,9 @@ def run_archive(since=None):
         fresh = not before and not (data_dir / "archive" / "scrub-rules.json").exists()
         rep = archive_tree(cfg["projects_root"], data_dir, cfg=cfg, zstd_level=cfg["zstd_level"],
                            file_filter=_since_filter(since) if since else None)
+        if rep.busy:
+            print("mozuk archive: another run is writing the archive, nothing to do")
+            return 0
         new = {s: p for s, p in _sessions(data_dir).items() if s not in before}
         if fresh:  # a first archive is scrubbed with today's rules throughout
             from . import rescrub
@@ -131,7 +143,7 @@ def run_archive(since=None):
             link_session(data_dir, sid, snap)
         link_delegations(data_dir)
     finally:
-        lock_path(data_dir).unlink(missing_ok=True)
+        release_lock(lock_path(data_dir))
     print(f"mozuk archive: new={rep.files_new} appended={rep.files_appended} "
           f"versioned={rep.files_versioned} unchanged={rep.files_unchanged} sessions={len(new)}")
     from .history_summary import daily

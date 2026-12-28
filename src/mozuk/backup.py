@@ -30,7 +30,7 @@ PW_NAME = "restic-password"
 STAGING = ".backup-staging"
 TAG = ["--tag", "mozuk", "--host", "mozuk"]
 RETENTION = ["--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "12"]
-EXCLUDES = ["*.sqlite", "*.sqlite-*", "*.brain", "*.brain-*", "archive.lock"]
+EXCLUDES = ["*.sqlite", "*.sqlite-*", "*.brain", "*.brain-*", "archive.lock", "write.lock"]
 NO_REPO = 10  # restic exit code: repository does not exist
 
 

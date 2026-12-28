@@ -190,6 +190,20 @@ def _check_archive(cfg, now):
     return Check("archive age", age <= 2 * DAY, f"newest {age / DAY:.1f} days old", "mozuk archive")
 
 
+def _check_damaged(cfg, now):
+    from .archive import damaged
+    files = damaged(cfg["data_dir"])
+    if not files:
+        return Check("damaged archive", True, "none", "mozuk archive")
+    try:
+        log = (Path(cfg["data_dir"]) / "archive" / "archive.log").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        log = []
+    last = next((x.split()[0] for x in reversed(log) if " new=" in x), "never")
+    return Check("damaged archive", False, f"{len(files)} set aside, first: {files[0].name}; last good run {last}",
+                 f"look at {files[0].parent}, then delete the files there")
+
+
 def _check_scrub_rules(cfg, now):
     """The scrub rules change between releases; text archived earlier keeps the old rules until a rescrub."""
     root = Path(cfg["data_dir"]) / "archive"
@@ -425,6 +439,7 @@ CHECKS += (_check_secrets,)  # own line: keeps merges with other branches that e
 CHECKS += (_check_capture_layout,)  # own line, same reason
 CHECKS += (_check_capture_api,)  # own line, same reason
 CHECKS += (_check_scrub_rules,)  # own line, same reason
+CHECKS += (_check_damaged,)  # own line, same reason
 
 
 def run_checks(cfg, *, now=None):
