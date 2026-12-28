@@ -18,6 +18,25 @@ def test_suite_runs_with_a_fake_home():
     assert str(Path.home()) == os.environ["MOZUK_TEST_HOME"]
 
 
+def test_playwright_browsers_stay_findable_under_the_fake_home(tmp_path):
+    """Linux and macOS keep the browsers under HOME, so the fake home would hide them."""
+    code = ("import os, sys, guard\nsys.platform = sys.argv[1]\nguard.isolate()\n"
+            "print(os.environ.get('PLAYWRIGHT_BROWSERS_PATH', 'unset'))")
+    env = {**os.environ, "PYTHONPATH": TESTS, "MOZUK_TEST_REAL_HOME": str(tmp_path)}
+
+    def path(platform, **extra):
+        env.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+        r = subprocess.run([sys.executable, "-c", code, platform], env={**env, **extra},
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    assert path("linux") == str(tmp_path / ".cache" / "ms-playwright")
+    assert path("darwin") == str(tmp_path / "Library" / "Caches" / "ms-playwright")
+    assert path("win32") == "unset"
+    assert path("linux", PLAYWRIGHT_BROWSERS_PATH="mine") == "mine"
+
+
 def test_a_write_under_the_protected_folder_stops_even_past_except_exception(tmp_path):
     (tmp_path / ".mozuk").mkdir()
     r = run("try:\n    open(sys.argv[1] + '/.mozuk/x', 'w')\nexcept Exception:\n    pass\nprint('went on')", str(tmp_path))

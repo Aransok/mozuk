@@ -51,6 +51,10 @@ def isolate():
     fake = os.environ.get("MOZUK_TEST_HOME")
     if not fake:
         fake = os.environ["MOZUK_TEST_HOME"] = tempfile.mkdtemp(prefix="mozuk-tests-home-")
+    # Playwright looks for its browsers under HOME on Linux and macOS, so point it at the real ones.
+    browsers = {"linux": ".cache/ms-playwright", "darwin": "Library/Caches/ms-playwright"}.get(sys.platform)
+    if browsers:
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", os.path.join(real, *browsers.split("/")))
     os.environ["USERPROFILE"] = os.environ["HOME"] = fake
     for name in ("MOZUK_DATA", "MOZUK_PROJECTS", "MOZUK_CLAUDE_HOME", "MOZUK_BACKUP_REPO"):
         os.environ.pop(name, None)
