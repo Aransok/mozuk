@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import sqlite3
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -201,7 +202,9 @@ def _check_damaged(cfg, now):
         log = []
     last = next((x.split()[0] for x in reversed(log) if " new=" in x), "never")
     return Check("damaged archive", False, f"{len(files)} set aside, first: {files[0].name}; last good run {last}",
-                 f"look at {files[0].parent}, then delete the files there")
+                 "restore first: mozuk archive rebuilds the session while Claude Code still has its original; if not, look "
+                 "for a good copy in your backup with mozuk restore --to <new empty folder>. Only when you have a complete "
+                 f"copy, delete the files in {files[0].parent}")
 
 
 def _check_scrub_rules(cfg, now):
@@ -389,6 +392,61 @@ def _check_f5(cfg, now):
                  f"{lat['search_p95']:.0f} ms with a search ({lat['date']})", "")
 
 
+def _index_ro(data_dir):
+    from mozuk.recall import index_file
+    p = index_file(data_dir)
+    return sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True, timeout=30) if p.is_file() else None
+
+
+def _check_keyword_index(cfg, now):
+    """Keyword entries for rows that are gone. SQLite's own integrity checks do not see them."""
+    from mozuk import history_index as hi
+    name = "keyword index"
+    try:
+        conn = _index_ro(cfg["data_dir"])
+        if conn is None:
+            return Check(name, None, "no search index yet", "")
+        try:
+            n = hi.fts_ghosts(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        return Check(name, False, f"cannot be read ({type(e).__name__})", "mozuk doctor --rebuild-search")
+    if n:
+        return Check(name, False, f"damaged: {n} leftover entries, some searches fail. Your messages are fine",
+                     "mozuk doctor --rebuild-search")
+    return Check(name, True, "no leftover entries", "")
+
+
+def rebuild_search(cfg, ask=input):
+    """`mozuk doctor --rebuild-search`: after a yes, back up the search index, make its keyword part again and check
+    that the messages are the same number as before."""
+    from mozuk import history_index as hi
+    if not hi.index_file(cfg["data_dir"]).is_file():
+        print("no search index yet: nothing to rebuild")
+        return 0
+    if ask("Rebuild the keyword index from your messages? A backup is made first. [y/N] ").strip().lower() != "y":
+        print("nothing changed")
+        return 1
+    conn = hi.open_db(cfg["data_dir"])
+    try:
+        bak = hi.index_file(cfg["data_dir"]).with_name("index.sqlite.bak-keyword")
+        out = sqlite3.connect(bak)
+        try:
+            conn.backup(out)
+        finally:
+            out.close()
+        before = conn.execute("SELECT COUNT(*) FROM chunk").fetchone()[0]
+        hi.rebuild_fts(conn)
+        after = conn.execute("SELECT COUNT(*) FROM chunk").fetchone()[0]
+        left = hi.fts_ghosts(conn)
+    finally:
+        conn.close()
+    ok = after >= before and not left  # >=: a live chat may add rows meanwhile
+    print(f"messages before {before}, after {after}; leftover entries {left}; backup: {bak}")
+    return 0 if ok else 1
+
+
 def _check_markers(cfg, now):
     """Secret markers: keyed (HMAC) once a key exists; before that they carry no hash (00000000)."""
     from mozuk import markers
@@ -432,7 +490,7 @@ def _check_context_mode(cfg, now):
 
 CHECKS = (_check_python, _check_zstandard, _check_hook_command, _check_restic, _check_keyring,
           _check_cleanup, _check_archive, _check_backup, _check_disk, _check_report, _check_feedback, _check_cloud,
-          _check_f3, _check_f5, _check_f7, _check_markers, _check_context_mode, _check_embeddings)
+          _check_f3, _check_f5, _check_keyword_index, _check_f7, _check_markers, _check_context_mode, _check_embeddings)
 
 
 CHECKS += (_check_secrets,)  # own line: keeps merges with other branches that edit CHECKS clean

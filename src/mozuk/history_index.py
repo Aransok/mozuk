@@ -23,6 +23,7 @@ from mozuk.forge.playbook import MAX_TERMS, rrf
 
 TOP = 50
 EMBED_BATCH = 200
+FTS_SQL = "CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(text, project, content='', tokenize='unicode61')"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunk(
     id TEXT PRIMARY KEY, source TEXT, doc_id TEXT, project TEXT, ts TEXT, role TEXT, lang TEXT,
@@ -49,16 +50,43 @@ def index_file(data_dir):
     return Path(data_dir) / "history" / "index.sqlite"
 
 
+class _Conn(sqlite3.Connection):
+    """`with conn:` takes the write lock before the first read. A row read without it can be replaced by another process
+    before its keyword 'delete': the contentless FTS table is then told the wrong text and keeps entries for a row
+    that is gone ("database disk image is malformed" on search, while both SQLite integrity checks say ok)."""
+
+    def __enter__(self):
+        if not self.in_transaction:
+            self.execute("BEGIN IMMEDIATE")
+        return self
+
+
 def open_db(data_dir):
     p = index_file(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(p, timeout=30)
+    conn = sqlite3.connect(p, timeout=30, factory=_Conn)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")  # the live Stop-hook append and a running sync() do not block each other
     conn.execute("PRAGMA busy_timeout=30000")
     conn.executescript(SCHEMA)
     _adopt_embed_meta(conn)
     return conn
+
+
+def fts_ghosts(conn):
+    """Rows the keyword index still holds although it was told to delete them. Reads only; any number above 0 means
+    keyword search fails on the words those entries hold."""
+    conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS temp.chunk_instance USING fts5vocab(main, chunk_fts, 'instance')")
+    return conn.execute("SELECT COUNT(DISTINCT doc) FROM temp.chunk_instance "
+                        "WHERE doc NOT IN (SELECT id FROM chunk_fts_docsize)").fetchone()[0]
+
+
+def rebuild_fts(conn):
+    """Make the keyword index again from the messages, in one transaction. The messages are not touched."""
+    with conn:
+        conn.execute("DROP TABLE chunk_fts")
+        conn.execute(FTS_SQL)
+        conn.execute("INSERT INTO chunk_fts(rowid, text, project) SELECT rowid, text, project FROM chunk")
 
 
 class EmbedMismatch(RuntimeError):
@@ -516,8 +544,12 @@ def _keyword_ids(conn, query, allowed):
         return []
     need, out = (len(terms) + 1) // 2, []
     match = " OR ".join(_fts_term(w) for w in terms)
-    for r in conn.execute("SELECT c.id, c.text, c.project FROM chunk_fts JOIN chunk c ON c.rowid=chunk_fts.rowid "
-                          "WHERE chunk_fts MATCH ? ORDER BY bm25(chunk_fts), c.id LIMIT 500", (match,)):
+    try:
+        top = conn.execute("SELECT c.id, c.text, c.project FROM chunk_fts JOIN chunk c ON c.rowid=chunk_fts.rowid "
+                           "WHERE chunk_fts MATCH ? ORDER BY bm25(chunk_fts), c.id LIMIT 500", (match,)).fetchall()
+    except sqlite3.DatabaseError:  # damaged keyword index: the vectors still answer; `mozuk doctor` reports it
+        return []
+    for r in top:
         if r["id"] in allowed and _term_hits(terms, f"{r['text']} {r['project']}") >= need:
             out.append(r["id"])
             if len(out) >= TOP:

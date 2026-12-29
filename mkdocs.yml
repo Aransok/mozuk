@@ -41,7 +41,7 @@ theme:
     - content.code.copy
 
 extra:
-  version: "0.1.0a5" # the one site version: structured data, homepage badge, footer; bump with the release
+  version: "0.1.0a6" # the one site version: structured data, homepage badge, footer; bump with the release
   alternate:
     - name: English
       link: https://aransok.github.io/mozuk/

@@ -42,6 +42,17 @@ def _lock_is_live(lock):
         return False
 
 
+def drop_lock(lock):
+    """Delete the lock. Windows refuses while another process is reading it, so try again for up to a second."""
+    for _ in range(50):
+        try:
+            lock.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(0.02)
+    lock.unlink(missing_ok=True)
+
+
 def release_lock(lock):
     """Delete the lock only if it is ours (a venv launcher makes us its parent's pid) or its owner is gone."""
     try:
@@ -49,7 +60,7 @@ def release_lock(lock):
     except (OSError, ValueError, IndexError):
         pid = None
     if pid in (os.getpid(), os.getppid()) or not _lock_is_live(lock):
-        lock.unlink(missing_ok=True)
+        drop_lock(lock)
 
 
 def _take_lock(lock):
@@ -61,8 +72,10 @@ def _take_lock(lock):
         except FileExistsError:
             if _lock_is_live(lock):
                 return False
-            lock.unlink(missing_ok=True)
+            drop_lock(lock)
             continue
+        except PermissionError:  # Windows: the old lock is still being deleted
+            return False
         with os.fdopen(fd, "w") as f:
             f.write(f"{os.getpid()} {time.time()}")
         return True

@@ -7,6 +7,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.0a6] - 2026-12-29
+
+### Fixed
+
+- Two processes writing the search index at once could leave the keyword index damaged ("database disk image is
+  malformed" on some searches). `mozuk doctor` now finds this and `mozuk doctor --rebuild-search` repairs it. Run
+  `mozuk doctor` once after updating: the update stops new damage but does not repair old damage.
+- Browser captures arriving together now write the search index one at a time, and on Windows a capture no longer
+  fails when another one is reading the lock file at the moment it is removed.
+- `mozuk doctor` no longer tells you to just delete a damaged archive file. It says to rebuild it or restore a good
+  copy first, and to delete only after you have a complete copy.
+
 ## [0.1.0a5] - 2026-12-28
 
 ### Security

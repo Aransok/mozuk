@@ -163,3 +163,15 @@ def test_session_start_says_it_in_one_line(projects_tree, tmp_path, monkeypatch,
     monkeypatch.setattr(hook, "_take_lock", lambda lock: False)  # no archive child
     hook.session_start()
     assert "1 damaged archive file(s) set aside, run: mozuk doctor" in capsys.readouterr().out
+
+
+def test_damaged_hint_says_restore_first_and_delete_last(tmp_path):
+    keep = tmp_path / "archive" / "damaged"
+    keep.mkdir(parents=True)
+    (keep / "x.zst.1.damaged").write_bytes(b"x")
+
+    fix = doctor._check_damaged({"data_dir": tmp_path}, 0).fix
+
+    steps = [fix.index(s) for s in ("mozuk archive", "mozuk restore --to", "Only when", "delete")]
+    assert steps == sorted(steps)
+    assert str(keep) in fix

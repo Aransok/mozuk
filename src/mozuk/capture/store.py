@@ -16,7 +16,7 @@ import zstandard
 from mozuk import capture
 from mozuk.archive import _recover, _step, ensure_schema
 from mozuk.claude_ai import ARCHIVE_PATH as EXPORT_PATH, SOURCE as EXPORT_SRC, _key
-from mozuk.hook import _take_lock, lock_path
+from mozuk.hook import _take_lock, drop_lock, lock_path
 from mozuk.importers.base import bounded_line
 from mozuk.index_db import open_index
 from mozuk.scrub import ScrubTimeout
@@ -111,9 +111,9 @@ def save(cfg, msg):
                       time.time(), also=lambda c: c.executemany(f"INSERT INTO {TABLE} VALUES(?)", [(k,) for k in keys]))
         finally:
             conn.close()
+        indexed = index_chat(cfg, chat["id"]) if keys else 0  # still locked: captures write the index one at a time
     finally:
-        lock.unlink(missing_ok=True)
-    indexed = index_chat(cfg, chat["id"]) if keys else 0
+        drop_lock(lock)
     return {"ok": True, "saved": len(keys), "unchanged": seen, "too_slow": slow, "indexed": indexed}
 
 
@@ -148,11 +148,11 @@ def index_chat(cfg, chat_id):
         chunks = [] if not hc["sources"]["claude-ai"] else [
             c for c in history.claude_ai_chunks(data_dir, hc["exclude_titles"], history.verdicts(data_dir, hc["exclude_titles"]),
                                                 rx, only=chat_id)]
-        have = {r["id"]: r["hash"] for r in conn.execute(
-            "SELECT id, hash FROM chunk WHERE source=? AND doc_id=? AND role != 'summary' AND archive_path IS NOT 'live'",
-            (EXPORT_SRC, chat_id))}
-        new = [c for c in chunks if have.get(c.id) != c.hash]
         with conn:
+            have = {r["id"]: r["hash"] for r in conn.execute(
+                "SELECT id, hash FROM chunk WHERE source=? AND doc_id=? AND role != 'summary' AND archive_path IS NOT 'live'",
+                (EXPORT_SRC, chat_id))}
+            new = [c for c in chunks if have.get(c.id) != c.hash]
             _drop_rows(conn, (set(have) - {c.id for c in chunks}) | {c.id for c in new})
             for c in new:
                 cur = conn.execute("INSERT INTO chunk(id, source, doc_id, project, ts, role, lang, archive_path, line, part, "
@@ -302,10 +302,10 @@ def dedupe(cfg):
                                  [(msg_key(*found[i], api=_is_api(lines[i])),) for i in sorted(keep)])
         finally:
             conn.close()
+        for chat_id in sorted(chats):
+            index_chat(cfg, chat_id)
     finally:
-        lock.unlink(missing_ok=True)
-    for chat_id in sorted(chats):
-        index_chat(cfg, chat_id)
+        drop_lock(lock)
     return {"ok": True, "before": len(found), "after": len(keep), "merged_twins": merged,
             "chats": len(chats)}
 
@@ -401,16 +401,16 @@ def forget(cfg, chat_id):
                 removed += _drop_chat(conn, arch_root, src, rel, chat_id)
         finally:
             conn.close()
+        rows = 0
+        ix = _index_db(data_dir)
+        if ix is not None:
+            try:
+                with ix:
+                    ids = [r[0] for r in ix.execute("SELECT id FROM chunk WHERE source=? AND doc_id=?", (EXPORT_SRC, chat_id))]
+                    _drop_rows(ix, ids)
+                rows = len(ids)
+            finally:
+                ix.close()
     finally:
-        lock.unlink(missing_ok=True)
-    rows = 0
-    ix = _index_db(data_dir)
-    if ix is not None:
-        try:
-            ids = [r[0] for r in ix.execute("SELECT id FROM chunk WHERE source=? AND doc_id=?", (EXPORT_SRC, chat_id))]
-            with ix:
-                _drop_rows(ix, ids)
-            rows = len(ids)
-        finally:
-            ix.close()
+        drop_lock(lock)
     return {"ok": True, "removed": removed, "index_rows": rows}

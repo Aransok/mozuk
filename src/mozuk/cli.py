@@ -498,6 +498,8 @@ def main(argv=None):
     st.add_argument("--dry-run", action="store_true", help="show every step and command, change nothing")
     sub.add_parser("doctor").add_argument(
         "--fix-cleanup", action="store_true", help="F4: show the diff that raises cleanupPeriodDays and apply it after a yes")
+    sub.choices["doctor"].add_argument("--rebuild-search", action="store_true",
+                                       help="make a damaged keyword index again, after a yes and a backup")
     dm = sub.add_parser("demo", help="try Mozuk on a bundled synthetic history (never your own data)")
     dm.add_argument("action", nargs="?", choices=["ask", "handoff", "clean"])
     dm.add_argument("text", nargs="*")
@@ -775,6 +777,9 @@ def main(argv=None):
         if args.fix_cleanup:
             from .coverage import fix_cleanup
             return fix_cleanup(load_config())
+        if args.rebuild_search:
+            from .doctor import rebuild_search
+            return rebuild_search(load_config())
         return run_doctor(load_config())
     if args.cmd == "errors":
         import os
