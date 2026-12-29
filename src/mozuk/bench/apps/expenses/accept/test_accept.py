@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Hidden acceptance tests for the expenses app. Stdlib only; BASE_URL points at the running app."""
+import itertools
 import json
 import os
 import random
@@ -23,9 +24,14 @@ def call(method, path, body=None):
     return status, (json.loads(raw) if raw and "json" in ctype else raw)
 
 
+# A random far-future start, so earlier data in the same database does not interfere. Every call then takes its own
+# month, two apart: the month after each one stays free for the test that needs a neighbour, and none is December.
+_MONTHS = itertools.count(random.randrange(2100 * 12, 2900 * 12, 2), 2)
+
+
 def fresh_month():
-    # a random far-future month, so earlier data in the same database does not interfere
-    return f"{random.randint(2100, 2999)}-{random.randint(1, 12):02d}"
+    year, month = divmod(next(_MONTHS), 12)
+    return f"{year}-{month + 1:02d}"
 
 
 def add(amount, category, date, note=""):
